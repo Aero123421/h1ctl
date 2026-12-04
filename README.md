@@ -59,19 +59,12 @@ Go 1.26 or later is required.
 go install github.com/Aero123421/h1ctl/cmd/h1ctl@latest
 ```
 
-### Homebrew
+Or build from source:
 
 ```sh
-brew install Aero123421/tap/h1ctl
-```
-
-Release binaries are not notarized by Apple. After Homebrew checks the archive's SHA-256 against the cask, the cask removes the macOS quarantine attribute from `h1ctl` so that Gatekeeper lets it run.
-
-### Scoop
-
-```powershell
-scoop bucket add aero123421 https://github.com/Aero123421/scoop-bucket
-scoop install aero123421/h1ctl
+git clone https://github.com/Aero123421/h1ctl.git
+cd h1ctl
+make build
 ```
 
 ### GitHub Releases
@@ -131,6 +124,9 @@ Verify every download before you run it. The cosign signature proves that the re
    tar -xzf "h1ctl_${VERSION}_linux_amd64.tar.gz" h1ctl
    sudo install -m 0755 h1ctl /usr/local/bin/h1ctl
    ```
+
+   > [!NOTE]
+   > macOS release binaries are not notarized by Apple. After verifying the signature and checksum above, you may need to remove the quarantine attribute (`xattr -dr com.apple.quarantine ./h1ctl`) before macOS lets it run, or build from source with `go install`.
 
 ## Quickstart
 

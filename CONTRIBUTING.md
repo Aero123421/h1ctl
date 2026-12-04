@@ -97,11 +97,9 @@ make docs
 
 ## Release
 
-A maintainer pushes a `v*` tag. The release workflow first runs a `verify` job on the tagged commit: `go test -race ./...`, `make lint`, and `govulncheck`. Only when it passes does the `goreleaser` job build the archives with GoReleaser, generate SBOMs, sign `checksums.txt` with keyless cosign, record build provenance, and update the Homebrew tap and the Scoop bucket. Both jobs use exactly Go 1.27.4, so a rebuild of a tag produces the same binaries.
+A maintainer pushes a `v*` tag. The release workflow first runs a `verify` job on the tagged commit: `go test -race ./...`, `make lint`, and `govulncheck`. Only when it passes does the `goreleaser` job build the archives with GoReleaser, generate SBOMs, sign `checksums.txt` with keyless cosign, and record GitHub build provenance. Both jobs use exactly Go 1.27.4, so a rebuild of a tag produces the same binaries.
 
-GoReleaser creates the GitHub release as a draft. The workflow publishes it only after the build provenance attestation exists, so a published release always has provenance. GoReleaser still updates the Homebrew tap and the Scoop bucket during its own run, before that step. Until the draft is published, which is normally a few seconds later, their download links return 404. If the attestation step fails, publish the draft yourself with `gh release edit <tag> --draft=false`, or revert the tap and bucket commits.
-
-The tap and bucket updates need a `TAP_GITHUB_TOKEN` secret that can write to `Aero123421/homebrew-tap` and `Aero123421/scoop-bucket`. Without the secret, the release still succeeds: GoReleaser writes the cask and the Scoop manifest only to `dist/` and skips both uploads.
+GoReleaser creates the GitHub release as a draft, and the workflow publishes it only after the build provenance attestation exists, so every published release carries checksums, SBOMs, a cosign signature, and provenance.
 
 ## Record the demo
 

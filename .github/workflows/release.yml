@@ -69,10 +69,6 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Fine-grained token with contents:write on Aero123421/homebrew-tap
-          # and Aero123421/scoop-bucket only. While the secret is missing,
-          # GoReleaser skips the tap and bucket updates (skip_upload).
-          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |

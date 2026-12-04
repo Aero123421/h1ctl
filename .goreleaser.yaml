@@ -68,50 +68,6 @@ signs:
       - "--yes"
     output: true
 
-homebrew_casks:
-  - name: h1ctl
-    ids:
-      - h1ctl
-    binaries:
-      - h1ctl
-    repository:
-      owner: Aero123421
-      name: homebrew-tap
-      token: '{{ envOrDefault "TAP_GITHUB_TOKEN" "" }}'
-    # Until the TAP_GITHUB_TOKEN secret exists (isEnvSet is false for an unset
-    # or empty variable), the cask is only written to dist/ and the release
-    # still succeeds.
-    skip_upload: '{{ if isEnvSet "TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
-    directory: Casks
-    homepage: https://github.com/Aero123421/h1ctl
-    description: Unofficial, policy-enforcing CLI and TUI for the HackerOne Hacker API, built for AI agents
-    license: MIT
-    commit_msg_template: "chore(cask): update {{ .ProjectName }} to {{ .Tag }}"
-    # Release binaries are not notarized by Apple, so Gatekeeper would refuse
-    # to run them. Homebrew has already checked the archive's SHA-256 against
-    # the cask by the time this hook runs.
-    hooks:
-      post:
-        install_steps: |
-          on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/h1ctl"]
-          end
-
-scoops:
-  - name: h1ctl
-    ids:
-      - h1ctl
-    repository:
-      owner: Aero123421
-      name: scoop-bucket
-      token: '{{ envOrDefault "TAP_GITHUB_TOKEN" "" }}'
-    # Same guard as the cask: no token, no bucket update.
-    skip_upload: '{{ if isEnvSet "TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
-    homepage: https://github.com/Aero123421/h1ctl
-    description: Unofficial, policy-enforcing CLI and TUI for the HackerOne Hacker API, built for AI agents
-    license: MIT
-    commit_msg_template: "chore(scoop): update {{ .ProjectName }} to {{ .Tag }}"
-
 changelog:
   use: github
   sort: asc
