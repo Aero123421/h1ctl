@@ -29,7 +29,8 @@ func TestREADMEGeneratedBlocksAreCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := Apply(string(raw), Sections())
+	current := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	want, err := Apply(current, Sections())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestREADMEGeneratedBlocksAreCurrent(t *testing.T) {
 		}
 		return
 	}
-	if string(raw) != want {
+	if current != want {
 		t.Fatal("README.md generated blocks are stale; run `make docs` " +
 			"(go test ./internal/docgen -run README -update)")
 	}

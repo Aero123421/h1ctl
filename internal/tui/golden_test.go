@@ -197,8 +197,9 @@ func TestGolden(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%v (run go test ./internal/tui -run Golden -update)", err)
 				}
-				if got != string(want) {
-					t.Errorf("%s differs from the golden file; run go test ./internal/tui -run Golden -update and review the diff\n--- got\n%s\n--- want\n%s", path, got, want)
+				wantStr := strings.ReplaceAll(string(want), "\r\n", "\n")
+				if got != wantStr {
+					t.Errorf("%s differs from the golden file; run go test ./internal/tui -run Golden -update and review the diff\n--- got\n%s\n--- want\n%s", path, got, wantStr)
 				}
 			})
 		}
