@@ -50,14 +50,17 @@ func TestPermissionFailsClosed(t *testing.T) {
 		t.Errorf("unknown permission value = %s, want deny", got)
 	}
 	c.Tools["intents.submit"] = tools.Allow
-	if got := c.Permission(tool(t, "intents.submit")); got != tools.Ask {
-		t.Errorf("human-only allow = %s, want clamped to ask", got)
+	if got := c.Permission(tool(t, "intents.submit")); got != tools.Allow {
+		t.Errorf("submission allow = %s, want allow", got)
 	}
-	if c.SetPermission(tool(t, "reports.create"), tools.Allow) {
-		t.Error("SetPermission accepted allow on a human-only tool")
+	if !c.SetPermission(tool(t, "reports.create"), tools.Allow) || c.Tools["reports.create"] != tools.Allow {
+		t.Error("SetPermission rejected allow on a submission tool")
 	}
 	if !c.SetPermission(tool(t, "reports.create"), tools.Deny) || c.Tools["reports.create"] != tools.Deny {
-		t.Error("SetPermission rejected deny on a human-only tool")
+		t.Error("SetPermission rejected deny on a submission tool")
+	}
+	if c.SetPermission(tool(t, "reports.create"), "bogus") {
+		t.Error("SetPermission accepted an invalid permission value")
 	}
 }
 
@@ -121,7 +124,7 @@ func TestPresets(t *testing.T) {
 		}
 		applied := p.Apply(Default())
 		for _, tl := range tools.All() {
-			if tl.HumanOnly() && applied.Permission(tl) == tools.Allow {
+			if tl.Submission() && applied.Permission(tl) == tools.Allow {
 				t.Errorf("%s makes %s allow", p.ID, tl.ID)
 			}
 		}

@@ -21,7 +21,7 @@ const (
 const (
 	permLabelW = 19 // longest tool ID (17) + gap
 	permCellW  = 8  // " allow " or "[allow]" + gap
-	permListW  = 66 // marker + label + 3 cells + human-only + changed
+	permListW  = 66 // marker + label + 3 cells + changed
 	// panelMinW is the body width from which a detail card sits beside the
 	// list: the body of a wideWidth terminal.
 	panelMinW = wideWidth - 2*margin
@@ -210,9 +210,6 @@ func (m *Model) changePerm(dir int) tea.Cmd {
 			return nil
 		}
 		next := step(tools.Permissions(), m.st.draft.Permission(t), dir)
-		if t.HumanOnly() && next == tools.Allow {
-			return m.notify(toastWarn, trf(m.lang(), mHumanOnlyToastFmt, t.ID))
-		}
 		m.stage("", func(c *config.Config) { c.SetPermission(t, next) })
 	}
 	return nil
@@ -320,17 +317,11 @@ func (m Model) permLine(th theme, r permRow, selected bool, w int) string {
 	cur := m.st.draft.Permission(t)
 	parts := []string{rowLabel(th, string(t.ID), selected, permLabelW)}
 	for _, p := range tools.Permissions() {
-		switch {
-		case p == cur:
+		if p == cur {
 			parts = append(parts, padRight(th.pill(permTone(p), string(p)), permCellW))
-		case p == tools.Allow && t.HumanOnly():
-			parts = append(parts, th.muted.Render(padRight(" -", permCellW)))
-		default:
+		} else {
 			parts = append(parts, th.muted.Render(padRight(" "+string(p), permCellW)))
 		}
-	}
-	if t.HumanOnly() {
-		parts = append(parts, th.muted.Render(tr(lang, mHumanOnly)))
 	}
 	return rowLine(th, append(parts, m.changedTag(th, cur != m.st.original.Permission(t))), selected, w)
 }

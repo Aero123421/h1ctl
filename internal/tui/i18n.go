@@ -44,7 +44,6 @@ const (
 	mTooSmallFmt
 
 	// Toasts shared by several screens.
-	mHumanOnlyToastFmt
 	mUseChangeKeysFmt
 	mNothingToUndo
 	mUndoneFmt
@@ -66,7 +65,6 @@ const (
 	mRowPrograms
 	mListedFmt
 	mEnterEdit
-	mHumanOnly
 	mChanged
 	mFilterLabel
 	mFilterNoMatchFmt
@@ -278,7 +276,6 @@ var messages = map[msgID]tools.Text{
 	mLoadingConfig:      {EN: "Loading configuration...", JA: "設定を読み込んでいます..."},
 	mTooSmallFmt:        {EN: "Enlarge the terminal to at least %dx%d.", JA: "ターミナルを %dx%d 以上に広げてください。"},
 
-	mHumanOnlyToastFmt:        {EN: "%s is human-only: never allow; each run needs your y in a terminal.", JA: "%s は人間専用: allow にできず、毎回ターミナルで y が必要です。"},
 	mUseChangeKeysFmt:         {EN: "Press %s to change this value.", JA: "%s で値を変更します。"},
 	mNothingToUndo:            {EN: "Nothing to undo.", JA: "取り消す変更はありません。"},
 	mUndoneFmt:                {EN: "Undone: %s", JA: "取り消しました: %s"},
@@ -299,13 +296,12 @@ var messages = map[msgID]tools.Text{
 	mRowPrograms:        {EN: "Programs", JA: "プログラム"},
 	mListedFmt:          {EN: "listed (%d)", JA: "listed (%d)"},
 	mEnterEdit:          {EN: "enter: edit", JA: "enter: 編集"},
-	mHumanOnly:          {EN: "human-only", JA: "人間専用"},
 	mChanged:            {EN: "* changed", JA: "* 変更"},
 	mFilterLabel:        {EN: "Filter:", JA: "絞り込み:"},
 	mFilterNoMatchFmt:   {EN: "No tools match %q.", JA: "%q に一致するツールはありません。"},
 	mDetailMode:         {EN: "Global switch. normal: per-tool permissions apply. read-only: every write tool is denied. stopped: kill switch, every tool is denied.", JA: "全体の切り替え。normal: ツールごとの権限に従う。read-only: 書き込み系ツールをすべて拒否。stopped: 緊急停止、すべてのツールを拒否。"},
 	mDetailModeRisk:     {EN: "Moving right is stricter and saves with enter; moving left needs y.", JA: "右へ動かすと厳しくなり enter で保存できます。左へ動かす変更は y が必要です。"},
-	mDetailPrograms:     {EN: "all: tools may target any program. listed: private, draft, destructive and human-only tools reach only allowlisted programs.", JA: "all: どのプログラムも対象にできます。listed: 非公開読み取り、下書き、破壊的操作、人間専用のツールは許可リストのプログラムだけを対象にします。"},
+	mDetailPrograms:     {EN: "all: tools may target any program. listed: private, draft, destructive and submission tools reach only allowlisted programs.", JA: "all: どのプログラムも対象にできます。listed: 非公開読み取り、下書き、破壊的操作、提出のツールは許可リストのプログラムだけを対象にします。"},
 	mDetailAllowlistFmt: {EN: "Allowlist: %s. Press enter to edit it.", JA: "許可リスト: %s。enter で編集します。"},
 	mAllowlistEmpty:     {EN: "(empty)", JA: "(空)"},
 	mDetCategory:        {EN: "Category", JA: "分類"},

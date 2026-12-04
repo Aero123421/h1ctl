@@ -37,12 +37,12 @@ const (
 	PrivateRead
 	Drafts
 	Destructive
-	HumanOnly
+	Submissions
 )
 
 // Categories lists every category in presentation order.
 func Categories() []Category {
-	return []Category{PublicRead, PrivateRead, Drafts, Destructive, HumanOnly}
+	return []Category{PublicRead, PrivateRead, Drafts, Destructive, Submissions}
 }
 
 // String returns the stable machine name used in JSON output.
@@ -56,8 +56,8 @@ func (c Category) String() string {
 		return "drafts"
 	case Destructive:
 		return "destructive"
-	case HumanOnly:
-		return "human-only"
+	case Submissions:
+		return "submissions"
 	}
 	return fmt.Sprintf("category(%d)", int(c))
 }
@@ -73,8 +73,8 @@ func (c Category) Title() Text {
 		return Text{EN: "Drafts", JA: "下書き"}
 	case Destructive:
 		return Text{EN: "Destructive", JA: "破壊的操作"}
-	case HumanOnly:
-		return Text{EN: "Human Only", JA: "人間のみ"}
+	case Submissions:
+		return Text{EN: "Submissions", JA: "提出"}
 	}
 	return Text{EN: c.String(), JA: c.String()}
 }
@@ -91,7 +91,7 @@ func (c Category) HourlyCap() int {
 		return 60
 	case Destructive:
 		return 20
-	case HumanOnly:
+	case Submissions:
 		return 10
 	}
 	return 0
@@ -285,8 +285,8 @@ type Tool struct {
 	Method string
 	// Path is the API path template, e.g. "/v1/hackers/programs/{handle}".
 	Path string
-	// Default is the permission a fresh config grants. Human-only tools
-	// default to Ask and can never be Allow.
+	// Default is the permission a fresh config grants. Submission tools
+	// default to Ask, though users can explicitly change them to Allow.
 	Default Permission
 	Scope   ProgramScope
 	// Resource is what a ScopeResource tool addresses.
@@ -307,8 +307,10 @@ type Tool struct {
 	Risk        Text
 }
 
-// HumanOnly reports whether the tool always needs interactive approval.
-func (t Tool) HumanOnly() bool { return t.Category == HumanOnly }
+// Submission reports whether the tool submits a report to a program. When
+// set to ask, submission prompts verify the target, show title/program/
+// severity and ignore keys for one second.
+func (t Tool) Submission() bool { return t.Category == Submissions }
 
 // ReadOnly reports whether the tool only reads data (HTTP GET).
 func (t Tool) ReadOnly() bool { return t.Method == http.MethodGet }

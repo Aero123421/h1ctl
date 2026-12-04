@@ -10,8 +10,8 @@
   │      Public data is allowed, private data asks first, every write is     │ 
   │      denied.                                                             │ 
   │  ▎ Drafts allowed (ask)   recommended                                    │ 
-  │  ▎   Public data is allowed; private data and drafts ask first; deletes  │ 
-  │  ▎   are denied; submitting always needs you.                            │ 
+  │  ▎   Public data is allowed; private data, drafts and submissions ask    │ 
+  │  ▎   first; deletes are denied.                                          │ 
   │    Ask everything                                                        │ 
   │      Every tool asks for your approval in a terminal before it runs.     │ 
   │                                                                          │ 

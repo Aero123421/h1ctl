@@ -222,10 +222,10 @@ func TestGarbageFileIsTampering(t *testing.T) {
 
 func TestSignedButInvalidPayloadIsRejected(t *testing.T) {
 	cases := map[string]func(map[string]any){
-		"human-only allow": func(p map[string]any) { p["tools"].(map[string]any)["intents.submit"] = "allow" },
-		"unknown field":    func(p map[string]any) { p["extra"] = true },
-		"bad mode":         func(p map[string]any) { p["mode"] = "yolo" },
-		"bad version":      func(p map[string]any) { p["version"] = 99 },
+		"bad permission": func(p map[string]any) { p["tools"].(map[string]any)["intents.submit"] = "maybe" },
+		"unknown field":  func(p map[string]any) { p["extra"] = true },
+		"bad mode":       func(p map[string]any) { p["mode"] = "yolo" },
+		"bad version":    func(p map[string]any) { p["version"] = 99 },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -282,9 +282,9 @@ func TestRecoverReplacesTamperedConfigWithNewKey(t *testing.T) {
 func TestSaveRejectsInvalidConfig(t *testing.T) {
 	s, _ := newStore(t)
 	c := Default()
-	c.Tools["reports.create"] = tools.Allow
+	c.Tools["reports.create"] = "maybe"
 	if _, err := s.Save(c, 0); err == nil {
-		t.Fatal("saving human-only allow must fail")
+		t.Fatal("saving an invalid permission must fail")
 	}
 	if _, err := os.Stat(s.ConfigPath()); !errors.Is(err, os.ErrNotExist) {
 		t.Error("a rejected save must not write a file")

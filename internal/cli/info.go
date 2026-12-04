@@ -52,7 +52,7 @@ type toolInfo struct {
 	Description          string         `json:"description"`
 	Risk                 string         `json:"risk"`
 	ReadOnly             bool           `json:"read_only"`
-	HumanOnly            bool           `json:"human_only"`
+	Submission           bool           `json:"submission"`
 	Paginated            bool           `json:"paginated"`
 	ProgramAllowlist     bool           `json:"program_allowlist_applies"`
 	DefaultPermission    string         `json:"default_permission"`
@@ -93,7 +93,7 @@ func (a *app) runTools(args []string) int {
 		items = append(items, toolInfo{
 			ID: string(t.ID), CLI: "h1ctl " + t.CLIPath(), Category: t.Category.String(),
 			Method: t.Method, Path: t.Path, Description: t.Description.In(*lang), Risk: t.Risk.In(*lang),
-			ReadOnly: t.ReadOnly(), HumanOnly: t.HumanOnly(), Paginated: t.Paginated,
+			ReadOnly: t.ReadOnly(), Submission: t.Submission(), Paginated: t.Paginated,
 			ProgramAllowlist:     t.Category != tools.PublicRead && t.Scope != tools.ScopeNone,
 			DefaultPermission:    string(t.Default),
 			ConfiguredPermission: string(cfg.Permission(t)),

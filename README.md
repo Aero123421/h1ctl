@@ -31,7 +31,7 @@ A command-line tool and terminal UI for the HackerOne Hacker API, built so AI co
 
 An AI agent with your HackerOne API token can read your unpublished reports, create drafts, delete them, and submit reports to programs. Instructions in a prompt do not reliably stop an agent from doing those things. h1ctl moves the rules out of the prompt and into the binary.
 
-1. **The binary enforces permissions.** Each tool is `allow`, `ask`, or `deny`. Program allowlists, argument constraints, hourly caps, and human-only gates apply on every call. A tool set to `ask` runs only after a person approves it in a terminal.
+1. **The binary enforces permissions.** Each tool is `allow`, `ask`, or `deny`. Program allowlists, argument constraints, and hourly caps apply on every call. A tool set to `ask` runs only after a person approves it in a terminal.
 2. **Third-party text is escaped and labeled.** Text from HackerOne is written by other people and can carry prompt injection or terminal escape sequences. h1ctl escapes control characters and invisible Unicode into visible `\u{XXXX}` form, caps field length, and labels the output `meta.untrusted: true`.
 3. **Configuration is tamper-evident.** The API token and an HMAC signing key live in the OS keychain. The policy file is HMAC-signed, and only the interactive `h1ctl config` screen can change it. Every call goes into a hash-chained audit log.
 
@@ -211,7 +211,7 @@ The agent discovers tools with `h1ctl tools`. The JSON catalog has one entry per
 - The tool ID, the CLI command, and the category.
 - The HTTP method and the API path.
 - The description and the risk note.
-- The default, configured, and effective permission, and whether the tool is human-only.
+- The default, configured, and effective permission, and whether the tool is a report submission.
 - The hourly cap.
 - A JSON Schema for the tool's flags, and one for the request body of write tools.
 
@@ -238,7 +238,7 @@ A tool set to `ask` never runs without a person. What happens depends on whether
 
   The agent passes the hint to you. You run the command in your own terminal, and the output goes to your terminal, not to the agent.
 
-- **Interactive terminal.** h1ctl shows an inline prompt titled `h1ctl needs your OK` on `/dev/tty` (`CONIN$` on Windows). The prompt shows the tool, the program, a summary of the input, and the effect. Press `v` to see the full sanitized input. Press `y` to run the tool. `Enter` or any other key cancels. h1ctl discards keys typed before the prompt appeared, so a stray `y` cannot approve it. For human-only tools, the prompt also shows the report title, the program, and the severity, and ignores all keys for the first second. h1ctl reads these from HackerOne (for a report intent) or from the request body (for a new report) before it shows the prompt. If that lookup fails, its budget is used up, or the program cannot be determined, h1ctl stops with an error and shows no prompt. If HackerOne names the program only by an ID that is not in your program list, the prompt shows it as `program_id:<id>`.
+- **Interactive terminal.** h1ctl shows an inline prompt titled `h1ctl needs your OK` on `/dev/tty` (`CONIN$` on Windows). The prompt shows the tool, the program, a summary of the input, and the effect. Press `v` to see the full sanitized input. Press `y` to run the tool. `Enter` or any other key cancels. h1ctl discards keys typed before the prompt appeared, so a stray `y` cannot approve it. For submission tools (`intents.submit` and `reports.create`) when set to `ask`, the prompt also shows the report title, the program, and the severity, and ignores all keys for the first second. h1ctl reads these from HackerOne (for a report intent) or from the request body (for a new report) before it shows the prompt. If that lookup fails, its budget is used up, or the program cannot be determined, h1ctl stops with an error and shows no prompt. If HackerOne names the program only by an ID that is not in your program list, the prompt shows it as `program_id:<id>`.
 
   A line break or tab inside a value, such as a report title, appears as `\u{000A}` or `\u{0009}`. h1ctl wraps a long value itself, at the terminal's width, and indents every continuation line to the value column, so neither a line break nor the terminal's own wrapping lets a value add a row of its own. The full input that `v` shows sits between `--- full input (sanitized) ---` and `--- end of input ---`, and every line of it starts with `| `. If h1ctl cannot write the prompt to the terminal, it cancels the call instead of reading an answer.
 
@@ -254,7 +254,7 @@ Each tool has one of three permissions:
 | `ask` | The tool runs only after a person approves it in a terminal. Without a terminal, h1ctl returns `approval_required`. |
 | `deny` | The tool never runs. |
 
-`intents.submit` and `reports.create` are human-only tools. They can be `ask` or `deny`, never `allow`. When they are `ask`, every run needs approval at an interactive terminal. A tool that is missing from your config, such as a tool added in a newer h1ctl version, is denied.
+`intents.submit` and `reports.create` are in the **Submissions** category and default to `ask` (or `deny` in the Read-only preset). You can explicitly change them to `allow` in `h1ctl config` if you want automated submissions, after confirming the riskier change with `y`. When they are `ask`, every run verifies the target and waits one second before accepting `y` at an interactive terminal. A tool that is missing from your config, such as a tool added in a newer h1ctl version, is denied.
 
 <!-- BEGIN GENERATED: tools -->
 | Category | Tool | Command | Endpoint | Default | Risk |
@@ -277,8 +277,8 @@ Each tool has one of three permissions:
 | Drafts | `intents.attach` | `h1ctl intents attach` | `POST /v1/hackers/report_intents/{id}/attachments` | `ask` | Uploads a local file to HackerOne. Only files inside the allowed directories can be sent. |
 | Destructive | `intents.delete` | `h1ctl intents delete` | `DELETE /v1/hackers/report_intents/{id}` | `deny` | Permanently deletes a report intent. This cannot be undone. |
 | Destructive | `intents.detach` | `h1ctl intents detach` | `DELETE /v1/hackers/report_intents/{id}/attachments/{attachment_id}` | `deny` | Permanently removes an attachment. This cannot be undone. |
-| Human Only | `intents.submit` | `h1ctl intents submit` | `POST /v1/hackers/report_intents/{id}/submit` | `human-only` | Submits the report to the program. Every run needs your approval in a terminal; it can never be set to allow. |
-| Human Only | `reports.create` | `h1ctl reports create` | `POST /v1/hackers/reports` | `human-only` | Directly submits a new report. Every run needs your approval in a terminal; it can never be set to allow. |
+| Submissions | `intents.submit` | `h1ctl intents submit` | `POST /v1/hackers/report_intents/{id}/submit` | `ask` | Submits the report to the program. Defaults to ask; allowing it lets AI submit reports without confirmation. |
+| Submissions | `reports.create` | `h1ctl reports create` | `POST /v1/hackers/reports` | `ask` | Directly submits a new report to the program. Defaults to ask; allowing it lets AI submit reports without confirmation. |
 <!-- END GENERATED: tools -->
 
 HackerOne's program endpoints mix public program data with data about your own account. `programs.list` and `programs.get` therefore delete account-specific fields from every object at any depth before anything else sees the data: `bookmarked`, `invited_at`, `accepted_at`, every field that starts with `user_`, and every field that ends in `_for_user` (such as `bounty_earned_for_user` and `number_of_reports_for_user`). Naming such a field in `--fields` returns nothing for it. The rule is a name pattern, not a complete inventory of HackerOne's API.
@@ -293,13 +293,13 @@ Press `p` in `h1ctl config` to stage a preset. A preset changes tool permissions
 | Private read | `ask` | `ask` | `ask` |
 | Drafts | `deny` | `ask` | `ask` |
 | Destructive | `deny` | `deny` | `ask` |
-| Human only | `deny` | `ask` | `ask` |
+| Submissions | `deny` | `ask` | `ask` |
 
 ### Hourly caps
 
 Each tool has a cap on executed calls in any rolling hour. The cap stops runaway agent loops. h1ctl counts calls from the audit log. Blocked calls, cancelled calls and dry runs do not count. h1ctl checks the cap before it reads `--file` or looks up a call's target, and again right before it sends the request, when it records the call while it holds the audit log's lock. Parallel invocations therefore cannot slip past the cap together, and a call that cannot be recorded is not sent.
 
-Looking up a call's target, to apply the program allowlist or to show a human-only prompt, also sends requests. Each lookup request is recorded in the audit log as `internal.lookup` and counts against a separate budget of 120 lookups per rolling hour, including lookups for dry runs and for calls the policy then denies. When the budget is used up, calls that need a lookup fail with `rate_limited` (exit code `6`) and a message that names the lookup budget, which is distinct from `program_not_allowed`.
+Looking up a call's target, to apply the program allowlist or to show a submission approval prompt, also sends requests. Each lookup request is recorded in the audit log as `internal.lookup` and counts against a separate budget of 120 lookups per rolling hour, including lookups for dry runs and for calls the policy then denies. When the budget is used up, calls that need a lookup fail with `rate_limited` (exit code `6`) and a message that names the lookup budget, which is distinct from `program_not_allowed`.
 
 | Category | Calls per tool per hour |
 |---|---|
@@ -307,7 +307,7 @@ Looking up a call's target, to apply the program allowlist or to show a human-on
 | Private read | 120 |
 | Drafts | 60 |
 | Destructive | 20 |
-| Human only | 10 |
+| Submissions | 10 |
 
 ## Terminal UI
 
@@ -317,7 +317,7 @@ Every list works the same way. `↑` and `↓` select a row, and `←` and `→`
 
 The TUI has three screens:
 
-1. **Permissions.** Mode (`normal`, `read-only`, or `stopped`), the program allowlist, and every tool in five groups: public read, private read, drafts, destructive, and human only. Changed rows show `* changed`. A detail panel describes the selected tool and its security impact.
+1. **Permissions.** Mode (`normal`, `read-only`, or `stopped`), the program allowlist, and every tool in five groups: public read, private read, drafts, destructive, and submissions. Changed rows show `* changed`. A detail panel describes the selected tool and its security impact.
 2. **Log.** Audit entries, newest first. Press `f` to show only blocked calls. Press `→` or `Enter` on a blocked entry to jump to that tool in Permissions.
 3. **Settings.** Account (log in, log out, test connection), output (sanitization level, maximum field length), safety (the allowed attachment directories and the explicit proxy), and display (language, borders, mouse).
 
@@ -425,11 +425,10 @@ h1ctl evaluates every tool call in this order and stops at the first denial:
 1. **Tamper check.** h1ctl verifies the config's HMAC signature with the key from the keychain. If the config is tampered with or cannot be verified, h1ctl denies every tool and exits with code `7`.
 2. **Kill switch.** If the mode is `stopped`, h1ctl denies every tool.
 3. **Read-only mode.** If the mode is `read-only`, h1ctl denies every tool that is not a read. Credentials from `H1_USERNAME` and `H1_API_TOKEN` always force read-only mode. So does an unreachable keychain when no config file exists.
-4. **Human-only gate.** `intents.submit` and `reports.create` can never be `allow`. They always need approval at an interactive terminal.
-5. **Per-tool policy.** h1ctl looks up `allow`, `ask`, or `deny` for the tool. A missing entry means `deny`.
-6. **Program allowlist.** When `programs.mode` is `listed`, a private-read, draft, destructive, or human-only tool that targets one program must target a listed program. Handles compare case-insensitively. For a tool that addresses a report or a report intent, h1ctl looks up that object's program first. If HackerOne names the program only by its numeric ID, h1ctl finds the handle with that ID in your program list, reading it a page of 100 at a time and stopping at the page that has the program, so allowlists of any length work. It reads at most the first 1000 programs; if the ID is not among them, the error says so. Messages never show the ID or handle of a looked-up program that is not on the allowlist. Tools that list across programs, such as `reports.list`, are not limited by the allowlist.
-7. **Argument constraints.** For `intents.attach`, the file must be inside one of `constraints.allowed_attach_dirs`, which defaults to `./evidence` relative to the working directory. h1ctl opens each allowed directory and holds it open, one path component at a time. No component may be a symlink, a Windows junction, or another reparse point, and a component swapped in during the walk is detected. A relative entry is walked from the working directory and must stay inside it. An absolute entry is walked from the volume root along its symlink-free path, and the configured directory itself must not be a link. Every directory on the way must be readable by you: below a directory you can only traverse (mode `0711`, for example), an allowed directory cannot be held open, and uploads from it are refused. The file path, made absolute and cleaned, must lie inside one of these directories, as configured or as its symlink-free path. h1ctl then opens the file through the directory it holds, so a symlink inside the directory cannot lead out of it. A path outside every allowed directory is never opened, examined, or resolved, so `..` and links outside the directories lead nowhere. The upload sends the very file opened during the check, so replacing the file, a directory, or one of its parents afterwards changes nothing, and h1ctl refuses the upload if the file's size changed since the check, which is the size the prompt showed.
-8. **Hourly cap.** The tool's executed calls in the last hour must be under its [hourly cap](#hourly-caps). h1ctl checks this before it looks anything up, so a tool at its cap sends no request at all.
+4. **Per-tool policy.** h1ctl looks up `allow`, `ask`, or `deny` for the tool. A missing entry means `deny`.
+5. **Program allowlist.** When `programs.mode` is `listed`, a private-read, draft, destructive, or submission tool that targets one program must target a listed program. Handles compare case-insensitively. For a tool that addresses a report or a report intent, h1ctl looks up that object's program first. If HackerOne names the program only by its numeric ID, h1ctl finds the handle with that ID in your program list, reading it a page of 100 at a time and stopping at the page that has the program, so allowlists of any length work. It reads at most the first 1000 programs; if the ID is not among them, the error says so. Messages never show the ID or handle of a looked-up program that is not on the allowlist. Tools that list across programs, such as `reports.list`, are not limited by the allowlist.
+6. **Argument constraints.** For `intents.attach`, the file must be inside one of `constraints.allowed_attach_dirs`, which defaults to `./evidence` relative to the working directory. h1ctl opens each allowed directory and holds it open, one path component at a time. No component may be a symlink, a Windows junction, or another reparse point, and a component swapped in during the walk is detected. A relative entry is walked from the working directory and must stay inside it. An absolute entry is walked from the volume root along its symlink-free path, and the configured directory itself must not be a link. Every directory on the way must be readable by you: below a directory you can only traverse (mode `0711`, for example), an allowed directory cannot be held open, and uploads from it are refused. The file path, made absolute and cleaned, must lie inside one of these directories, as configured or as its symlink-free path. h1ctl then opens the file through the directory it holds, so a symlink inside the directory cannot lead out of it. A path outside every allowed directory is never opened, examined, or resolved, so `..` and links outside the directories lead nowhere. The upload sends the very file opened during the check, so replacing the file, a directory, or one of its parents afterwards changes nothing, and h1ctl refuses the upload if the file's size changed since the check, which is the size the prompt showed.
+7. **Hourly cap.** The tool's executed calls in the last hour must be under its [hourly cap](#hourly-caps). h1ctl checks this before it looks anything up, so a tool at its cap sends no request at all.
 
 If the result is `ask`, h1ctl prompts at an interactive terminal or returns `approval_required`.
 

@@ -72,9 +72,6 @@ func FuzzPolicyEval(f *testing.F) {
 		if !tool.ReadOnly() && (forceRO || cfg.Mode != config.ModeNormal) && !d.Denied() {
 			t.Fatalf("write %s allowed in read-only mode: %+v", tool.ID, d)
 		}
-		if tool.HumanOnly() && d.Verdict == Allow {
-			t.Fatalf("human-only %s was allowed without a human", tool.ID)
-		}
 		if cfg.Permission(tool) == tools.Deny && !d.Denied() {
 			t.Fatalf("%s is denied in config but got %s", tool.ID, d.Verdict)
 		}

@@ -189,8 +189,7 @@ func (c Config) Clone() Config {
 }
 
 // Permission returns the configured permission for t. Tools missing from the
-// config (for example tools added by a newer h1ctl) are denied, and a
-// human-only tool can never be allow.
+// config (for example tools added by a newer h1ctl) are denied.
 func (c Config) Permission(t tools.Tool) tools.Permission {
 	p, ok := c.Tools[t.ID]
 	if !ok {
@@ -199,16 +198,13 @@ func (c Config) Permission(t tools.Tool) tools.Permission {
 	if _, err := tools.ParsePermission(string(p)); err != nil {
 		return tools.Deny
 	}
-	if t.HumanOnly() && p == tools.Allow {
-		return tools.Ask
-	}
 	return p
 }
 
-// SetPermission sets t's permission in place, clamping human-only tools so
-// they can never become allow. It reports whether the value was accepted.
+// SetPermission sets t's permission in place. It reports whether the value
+// was valid and accepted.
 func (c *Config) SetPermission(t tools.Tool, p tools.Permission) bool {
-	if t.HumanOnly() && p == tools.Allow {
+	if _, err := tools.ParsePermission(string(p)); err != nil {
 		return false
 	}
 	if c.Tools == nil {
@@ -265,10 +261,6 @@ func (c Config) Validate() error {
 	for id, p := range c.Tools {
 		if _, err := tools.ParsePermission(string(p)); err != nil {
 			bad("tools.%s: %v", id, err)
-			continue
-		}
-		if t, ok := tools.Lookup(id); ok && t.HumanOnly() && p == tools.Allow {
-			bad("tools.%s is human-only and can never be allow", id)
 		}
 	}
 	for _, d := range c.Constraints.AllowedAttachDirs {

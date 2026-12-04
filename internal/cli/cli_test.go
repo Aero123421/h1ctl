@@ -171,7 +171,7 @@ func TestInteractiveApproval(t *testing.T) {
 	}
 }
 
-func TestHumanOnlySubmitShowsDetailsAndDelays(t *testing.T) {
+func TestSubmissionSubmitShowsDetailsAndDelays(t *testing.T) {
 	h := newHarness(t)
 	h.login()
 	h.interactive = true
@@ -179,9 +179,9 @@ func TestHumanOnlySubmitShowsDetailsAndDelays(t *testing.T) {
 	r := h.run("intents", "submit", "--id", "55")
 	wantCode(t, r, ExitOK, "")
 	if len(h.slept) != 1 || h.slept[0] != time.Second {
-		t.Errorf("human-only delay = %v, want [1s]", h.slept)
+		t.Errorf("submission delay = %v, want [1s]", h.slept)
 	}
-	if !strings.Contains(h.prompts[0], "SSRF draft") || !strings.Contains(h.prompts[0], "HUMAN-ONLY") {
+	if !strings.Contains(h.prompts[0], "SSRF draft") || !strings.Contains(h.prompts[0], "REPORT SUBMISSION") {
 		t.Errorf("prompt lacks the intent title:\n%s", h.prompts[0])
 	}
 	var submitted bool
@@ -192,6 +192,26 @@ func TestHumanOnlySubmitShowsDetailsAndDelays(t *testing.T) {
 	}
 	if !submitted {
 		t.Error("approved submit was not sent")
+	}
+}
+
+func TestSubmissionToolConfiguredAllowRunsWithoutPrompt(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+	h.configure(func(c *config.Config) { c.Tools["intents.submit"] = tools.Allow })
+	r := h.run("intents", "submit", "--id", "55")
+	wantCode(t, r, ExitOK, "")
+	if len(h.prompts) != 0 || len(h.slept) != 0 {
+		t.Errorf("allowed submit should not prompt or sleep: prompts=%d slept=%v", len(h.prompts), h.slept)
+	}
+	var submitted bool
+	for _, q := range h.reqs() {
+		if q.Method == "POST" && q.Path == "/v1/hackers/report_intents/55/submit" {
+			submitted = true
+		}
+	}
+	if !submitted {
+		t.Error("allowed submit was not sent")
 	}
 }
 
@@ -279,7 +299,7 @@ func TestDryRunReportsVerdictWithoutSending(t *testing.T) {
 	r := h.run("intents", "submit", "--id", "55", "--dry-run")
 	wantCode(t, r, ExitOK, "")
 	d := r.data()
-	if d["dry_run"] != true || d["decision"] != "ask" || d["human_only"] != true || d["reason"] != "human_only" {
+	if d["dry_run"] != true || d["decision"] != "ask" || d["submission"] != true || d["reason"] != "ask_policy" {
 		t.Errorf("dry run = %v", d)
 	}
 	req := d["request"].(map[string]any)
@@ -526,7 +546,7 @@ func TestToolsCatalog(t *testing.T) {
 		byID[m["id"].(string)] = m
 	}
 	submit := byID["intents.submit"]
-	if submit["human_only"] != true || submit["effective_permission"] != "ask" || submit["cli"] != "h1ctl intents submit" {
+	if submit["submission"] != true || submit["effective_permission"] != "ask" || submit["cli"] != "h1ctl intents submit" {
 		t.Errorf("intents.submit = %v", submit)
 	}
 	if byID["programs.list"]["effective_permission"] != "allow" || byID["intents.delete"]["effective_permission"] != "deny" {
@@ -570,7 +590,7 @@ func TestGuideVersionHelp(t *testing.T) {
 		}
 	}
 	r = h.run("intents", "--help")
-	if r.code != 0 || !strings.Contains(r.stdout, "submit") || !strings.Contains(r.stdout, "[human-only]") {
+	if r.code != 0 || !strings.Contains(r.stdout, "submit") || !strings.Contains(r.stdout, "[ask]") {
 		t.Errorf("group help = %q", r.stdout)
 	}
 	r = h.run("reports", "create", "--help")

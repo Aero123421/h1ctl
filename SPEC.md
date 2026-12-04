@@ -7,7 +7,7 @@
 `h1ctl` is a multi-platform, pure-Go, security-first CLI and TUI for the **HackerOne Hacker API**, designed specifically for safe use alongside AI coding agents (Claude Code, Codex, etc.) and security researchers.
 
 Three core differentiators:
-1. **CLI-enforced permission guardrails**: Per-tool permissions (`allow` / `ask` / `deny`), program allowlists, argument constraints, rate caps, and human-only gates are enforced by `h1ctl` itself—not left to AI prompt instructions.
+1. **CLI-enforced permission guardrails**: Per-tool permissions (`allow` / `ask` / `deny`), program allowlists, argument constraints, and rate caps are enforced by `h1ctl` itself—not left to AI prompt instructions.
 2. **Prompt-injection & terminal-escape defense**: Third-party text returned from HackerOne is visibly sanitized (ANSI/control chars, Unicode tag/zero-width/bidi characters), length-bounded, and wrapped with `meta.untrusted: true`.
 3. **Tamper-evident configuration & OS keychain storage**: API credentials and an HMAC signing key live in the OS keychain; policy configs are HMAC-signed and only editable via interactive TUI; all invocations are recorded in a hash-chained JSONL audit log.
 
@@ -43,8 +43,8 @@ Tool identifiers are used directly as policy keys and CLI subcommands (`<group> 
 | **Drafts** | `intents.attach` | `intents attach` | `POST /v1/hackers/report_intents/{id}/attachments` | `ask` | Uploads local file (restricted to allowed directories) |
 | **Destructive** | `intents.delete` | `intents delete` | `DELETE /v1/hackers/report_intents/{id}` | `deny` | Permanently deletes a report intent |
 | **Destructive** | `intents.detach` | `intents detach` | `DELETE /v1/hackers/report_intents/{id}/attachments/{attachment_id}` | `deny` | Permanently removes an attachment |
-| **Human Only** | `intents.submit` | `intents submit` | `POST /v1/hackers/report_intents/{id}/submit` | `human-only` | Submits report to program; cannot be set to `allow` |
-| **Human Only** | `reports.create` | `reports create` | `POST /v1/hackers/reports` | `human-only` | Directly submits a new report; cannot be set to `allow` |
+| **Submissions** | `intents.submit` | `intents submit` | `POST /v1/hackers/report_intents/{id}/submit` | `ask` | Submits report to program (extra verification & 1s pause when `ask`; can be set to `allow`) |
+| **Submissions** | `reports.create` | `reports create` | `POST /v1/hackers/reports` | `ask` | Directly submits a new report (extra verification & 1s pause when `ask`; can be set to `allow`) |
 
 Unknown or newly introduced tools not present in a user's saved config always evaluate to **`deny`** (fail-closed).
 
@@ -56,24 +56,23 @@ Evaluation order (strictly short-circuiting on first denial):
 1. **Tamper Check**: Verify config HMAC signature using keychain signing key, and require the file's revision to equal the revision the keychain recorded (an interrupted save is settled first, see §6). Any mismatch fails closed (`deny` all tools, exit code `7`).
 2. **Global Kill Switch**: If `mode == "stopped"`, deny everything.
 3. **Read-Only Mode**: If `mode == "read-only"` (or running in CI/headless env-var auth mode), deny all non-read tools.
-4. **Human-Only Gate**: Tools in `Human Only` can never be `allow`; they always require interactive human TTY approval (with a 1-second anti-muscle-memory cooldown).
-5. **Per-Tool Policy**: Look up `allow` / `ask` / `deny`. Missing entry = `deny`.
-6. **Program Allowlist**: When `programs.mode == "listed"`, private-read, draft, destructive, and human-only tools targeting a program handle must match the allowlist (case-insensitive normalized handle). Resource-scoped tools look up the report/intent first; the handle comes from `program.handle`, `team_handle` or `program_handle`, and a bare program ID is mapped through `programs.list`, read one page of 100 at a time (each page one budgeted lookup) and stopping at the program, bounded to the first 1000 programs; an ID beyond that bound is reported as such. Messages never contain the numeric ID or handle of a looked-up program that is not allowlisted.
-7. **Argument Constraints**:
+4. **Per-Tool Policy**: Look up `allow` / `ask` / `deny`. Missing entry = `deny`. Submission tools (`intents.submit`, `reports.create`) default to `ask` and can be explicitly changed to `allow` in `h1ctl config`.
+5. **Program Allowlist**: When `programs.mode == "listed"`, private-read, draft, destructive, and submission tools targeting a program handle must match the allowlist (case-insensitive normalized handle). Resource-scoped tools look up the report/intent first; the handle comes from `program.handle`, `team_handle` or `program_handle`, and a bare program ID is mapped through `programs.list`, read one page of 100 at a time (each page one budgeted lookup) and stopping at the program, bounded to the first 1000 programs; an ID beyond that bound is reported as such. Messages never contain the numeric ID or handle of a looked-up program that is not allowlisted.
+6. **Argument Constraints**:
    - `intents.attach`: every `allowed_attach_dirs` entry (default `["./evidence"]`) is pinned as an open `os.Root`, walked one component at a time with no symlink/junction/reparse point allowed in any component (relative entries from an `os.OpenRoot(cwd)`, absolute ones from the volume root along their symlink-free path; a component swapped mid-walk is detected by `os.SameFile`; every component must be readable, so a directory below a traverse-only ancestor cannot be pinned and fails closed). The file path (absolute, clean) must lie lexically inside a pinned directory and is opened through that root, which confines symlinks inside it; a path outside every directory is never opened, stat'ed or resolved. The upload reuses the handle opened during the check and is refused if the file's size changed since then (the size the approval prompt showed); all handles are closed when the call ends.
-8. **Per-Tool Hourly Rate Limit**: Enforced against the audit log window to prevent runaway AI loops. The cap is checked before `--file` is read and before any target lookup (an exhausted tool reads no body and sends no request) and again atomically under the audit log lock right before the request. Internal target lookups are recorded as `internal.lookup` audit entries, one per HTTP request (one page for the program list), with their own budget of 120 per rolling hour (dry runs and denied calls included); an exhausted budget fails with `rate_limited`, distinct from `program_not_allowed`.
+7. **Per-Tool Hourly Rate Limit**: Enforced against the audit log window to prevent runaway AI loops. The cap is checked before `--file` is read and before any target lookup (an exhausted tool reads no body and sends no request) and again atomically under the audit log lock right before the request. Internal target lookups are recorded as `internal.lookup` audit entries, one per HTTP request (one page for the program list), with their own budget of 120 per rolling hour (dry runs and denied calls included); an exhausted budget fails with `rate_limited`, distinct from `program_not_allowed`.
 
 ### `ask` Behavior
 - **Interactive human TTY** (`/dev/tty` on Unix, `CONIN$` on Windows): Display inline approval prompt (preserving terminal scrollback), flush buffered stdin before prompting, default to cancel (`Enter` = cancel), require explicit `y`. On Unix the process must also be in the terminal's foreground process group; Windows consoles share one input buffer among all attached processes and have no equivalent check. If writing the prompt fails, the call is cancelled instead of reading an answer.
 - **Non-interactive (AI agent / no TTY)**: Never execute. Return JSON error with `code: "approval_required"`, exit code `3`, and `hint: "Ask the user to run: h1ctl ..."`. This path performs no target lookup.
-- **Human-only prompts require verified target metadata**: before prompting, the report intent is looked up (or, for `reports.create`, the body is used) for title, program and severity (`severity.rating` or `severity_rating`). A failed or budget-exhausted lookup, or a target whose program cannot be determined, aborts the call before any prompt. A program known only by an ID absent from the account's program list is shown to the human as `program_id:<id>` (display only; never used for policy or shown to the agent).
+- **Submission prompts (`ask`) require verified target metadata**: before prompting for `intents.submit` or `reports.create`, the report intent is looked up (or, for `reports.create`, the body is used) for title, program and severity (`severity.rating` or `severity_rating`). A failed or budget-exhausted lookup, or a target whose program cannot be determined, aborts the call before any prompt. A program known only by an ID absent from the account's program list is shown to the human as `program_id:<id>` (display only; never used for policy or shown to the agent).
 
 ## 5. AI-Friendly CLI & I/O Contract
 
 ### Non-Tool Commands
 - `h1ctl` (no args): Opens TUI (`config`) if attached to an interactive TTY (stdin and stdout are terminals, `CI` / `H1CTL_NO_PROMPT` unset, foreground process group on Unix), otherwise prints concise CLI help.
 - `h1ctl config`: Interactive Bubble Tea v2 configuration & audit TUI.
-- `h1ctl tools`: Outputs JSON catalog of all tools (ID, CLI path, category, description, risk note, JSON Schema for params, effective permission, human-only flag).
+- `h1ctl tools`: Outputs JSON catalog of all tools (ID, CLI path, category, description, risk note, JSON Schema for params, effective permission, submission flag).
 - `h1ctl guide`: Prints concise, ready-to-paste usage rules for `CLAUDE.md` / `AGENTS.md`.
 - `h1ctl auth login [--stdin]`, `h1ctl auth logout`, `h1ctl auth status`: Credential management (no `--token` flag!).
 - `h1ctl doctor`: Checks keychain availability, config HMAC integrity, audit log chain integrity, and API connectivity.
@@ -191,14 +190,14 @@ Built with **Bubble Tea v2** (`charm.land/bubbletea/v2`), **Lip Gloss v2** (`cha
 3. **Asymmetric friction**: Purely stricter changes save on `Enter`; any riskier/looser change requires pressing `y`.
 4. **Always visible key hints**: Footer shows 5–6 context-appropriate keys; `?` opens full help overlay. Generated from a single keybinding definition shared with README docs.
 5. **Non-blocking startup**: Render immediately; run keychain/API/program-list checks asynchronously via `tea.Cmd` with spinners.
-6. **Helpful feedback on disabled actions**: Trying `←→` on a human-only tool shows a brief status message explaining why.
+6. **Helpful feedback on disabled actions**: Trying to edit or save in a read-only/unverifiable state shows a brief status message explaining why.
 7. **Strict non-goals**: No nested modals, no color-only indicators (an active value is a bold, filled pill, never a hue change alone), no emoji, no Ctrl shortcuts other than `Ctrl+C`.
 
 ### Screens (3 Tabs)
 1. **Permissions (`1`)**:
    - Top header bar: the `h1ctl` badge, `@username`, signature pill (`signed` / red `TAMPERED`), enforced mode, `N unsaved`. At `>=100` cols the tabs sit on the same bar; narrower terminals show them on a second line above a hairline.
    - Global rows: `Mode` (`normal` / `read-only` / `stopped`), `Programs` (`all` / `listed (N)` + `enter: edit` with async-fetched program handle suggestions).
-   - Grouped tools: `PUBLIC READ`, `PRIVATE READ`, `DRAFTS`, `DESTRUCTIVE`, `HUMAN ONLY`.
+   - Grouped tools: `PUBLIC READ`, `PRIVATE READ`, `DRAFTS`, `DESTRUCTIVE`, `SUBMISSIONS`.
    - Values ordered loose -> strict (`allow` `ask` `deny`), the active choice a tinted pill (bracketed `[allow]` with `NO_COLOR`), unsaved row marked `* changed`. The selected row keeps these colors behind a `▎` accent bar (`>` in ASCII or `NO_COLOR`).
    - Bottom 3-line detail bar (or a right-side detail card when terminal width >= 100 cols) showing tool description and security impact; the card adds the endpoint, category, default, hourly cap and saved vs staged values.
    - Presets (`p`): `Read-only`, `Drafts allowed (ask)`, `Ask everything` (staged, not immediately saved).
@@ -227,7 +226,7 @@ Built with **Bubble Tea v2** (`charm.land/bubbletea/v2`), **Lip Gloss v2** (`cha
 
 ### Save Summary, Inline Approval & First-Run Wizard
 - **Post-exit summary**: Prints 1 concise line to normal stdout/stderr after saving (e.g., `Saved 2 changes: reports.get ask->allow, ...`), sanitized (Strict) because it quotes config values.
-- **Inline Approval Prompt (`h1ctl needs your OK`)**: Non-alt-screen inline prompt showing tool, program, input summary (`v` to inspect full input), effect; flushes pre-typed input; default/Enter = cancel; `y` = run; human-only tools display title/program/severity and ignore `y` for 1 second. Line breaks and tabs inside values are escaped, long values are wrapped by h1ctl at the terminal's width with every continuation indented to the value column (so neither escapes nor terminal soft-wrapping can forge a row), and labels are padded by terminal display width, so Japanese labels align. A broken stdout pipe is reported (SIGPIPE is ignored), never a silent death. The `v` view frames the full input between `--- full input (sanitized) ---` and `--- end of input ---` markers and prefixes each of its lines with `| `.
+- **Inline Approval Prompt (`h1ctl needs your OK`)**: Non-alt-screen inline prompt showing tool, program, input summary (`v` to inspect full input), effect; flushes pre-typed input; default/Enter = cancel; `y` = run; submission tools (when `ask`) display title/program/severity and ignore `y` for 1 second. Line breaks and tabs inside values are escaped, long values are wrapped by h1ctl at the terminal's width with every continuation indented to the value column (so neither escapes nor terminal soft-wrapping can forge a row), and labels are padded by terminal display width, so Japanese labels align. A broken stdout pipe is reported (SIGPIPE is ignored), never a silent death. The `v` view frames the full input between `--- full input (sanitized) ---` and `--- end of input ---` markers and prefixes each of its lines with `| `.
 - **First-Run 3-Step Wizard**: `1 Login` (masked token showing last 4 chars after paste, live API check, clear 401 guidance including Customer API token pitfall) -> `2 Choose preset` (recommended marked) -> `3 Done` (`CLAUDE.md` snippet with `c` to copy). A stepper shows the steps; `Esc` navigates back.
 
 ### Visual & Cross-Platform Accessibility

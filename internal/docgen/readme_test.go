@@ -53,9 +53,6 @@ func TestToolsTableListsEveryTool(t *testing.T) {
 			t.Errorf("table lacks %s", tl.ID)
 		}
 	}
-	if strings.Count(table, "`human-only`") != 2 {
-		t.Error("the two human-only tools must show human-only as their default")
-	}
 	if got := strings.Count(table, "\n"); got != len(tools.All())+2 {
 		t.Errorf("table has %d lines, want header + separator + %d rows", got, len(tools.All()))
 	}

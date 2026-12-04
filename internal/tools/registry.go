@@ -354,7 +354,7 @@ var registry = []Tool{
 		},
 	},
 	{
-		ID: "intents.submit", Category: HumanOnly, Method: http.MethodPost,
+		ID: "intents.submit", Category: Submissions, Method: http.MethodPost,
 		Path: "/v1/hackers/report_intents/{id}/submit", Default: Ask, Scope: ScopeResource, Resource: ResourceIntent,
 		Untrusted: true, RateClass: RateWrite,
 		Params: []Param{paramIntentID},
@@ -363,12 +363,12 @@ var registry = []Tool{
 			JA: "準備が整ったレポートインテントを、レポートとしてプログラムに提出します。",
 		},
 		Risk: Text{
-			EN: "Submits the report to the program. Every run needs your approval in a terminal; it can never be set to allow.",
-			JA: "レポートをプログラムに提出します。毎回ターミナルでの承認が必要で、allow には設定できません。",
+			EN: "Submits the report to the program. Defaults to ask; allowing it lets AI submit reports without confirmation.",
+			JA: "レポートをプログラムに提出します。既定は ask です。allow にすると AI が確認なしで提出できるようになります。",
 		},
 	},
 	{
-		ID: "reports.create", Category: HumanOnly, Method: http.MethodPost,
+		ID: "reports.create", Category: Submissions, Method: http.MethodPost,
 		Path: "/v1/hackers/reports", Default: Ask, Scope: ScopeHandle,
 		Untrusted: true, RateClass: RateWrite,
 		Params: []Param{paramBodyFile, paramTeamHandle},
@@ -402,8 +402,8 @@ var registry = []Tool{
 			JA: "新しいレポートをプログラムに直接提出します。",
 		},
 		Risk: Text{
-			EN: "Directly submits a new report. Every run needs your approval in a terminal; it can never be set to allow.",
-			JA: "新しいレポートを直接提出します。毎回ターミナルでの承認が必要で、allow には設定できません。",
+			EN: "Directly submits a new report to the program. Defaults to ask; allowing it lets AI submit reports without confirmation.",
+			JA: "新しいレポートをプログラムに直接提出します。既定は ask です。allow にすると AI が確認なしで提出できるようになります。",
 		},
 	},
 }

@@ -231,7 +231,7 @@ func (a *app) approve(c *call) (bool, *failure) {
 			hint:    policy.ApprovalHint(t, c.inv.args),
 		}
 	}
-	if t.HumanOnly() {
+	if t.Submission() {
 		if f := a.verifyTarget(c); f != nil {
 			return false, f
 		}
@@ -299,7 +299,7 @@ func (a *app) dryRun(c *call) int {
 		"reason":     string(c.decision.Code),
 		"step":       int(c.decision.Step),
 		"message":    cleanText(c.decision.Message),
-		"human_only": t.HumanOnly(),
+		"submission": t.Submission(),
 		"request":    sanitize.Value(previewValue(preview), a.sanitizeOpts(c.loaded.Config)),
 	}
 	// A program learned by looking up the target is shown only when it is

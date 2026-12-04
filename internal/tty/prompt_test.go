@@ -126,7 +126,7 @@ func TestApprove(t *testing.T) {
 	}
 }
 
-func TestHumanOnlyPromptIgnoresKeysForOneSecond(t *testing.T) {
+func TestSubmissionPromptIgnoresKeysForOneSecond(t *testing.T) {
 	submit := Prompt{
 		Tool: tool(t, "intents.submit"), Program: "acme", Title: "XSS in search", Severity: "high",
 		Summary: "--id 4567", Detail: "{}",
@@ -137,16 +137,16 @@ func TestHumanOnlyPromptIgnoresKeysForOneSecond(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got {
-		t.Fatal("keys typed before or during the delay must not approve a human-only tool")
+		t.Fatal("keys typed before or during the delay must not approve a submission tool")
 	}
 	if f.slept != 1 || f.sleptFor != time.Second {
 		t.Errorf("slept %d times for %s, want once for 1s", f.slept, f.sleptFor)
 	}
 	out := f.out.String()
-	for _, want := range []string{"HUMAN-ONLY ACTION", "XSS in search", "acme", "high", "Keys are ignored for 1 second",
+	for _, want := range []string{"REPORT SUBMISSION", "XSS in search", "acme", "high", "Keys are ignored for 1 second",
 		"send it to the program"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("human-only prompt lacks %q:\n%s", want, out)
+			t.Errorf("submission prompt lacks %q:\n%s", want, out)
 		}
 	}
 

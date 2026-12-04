@@ -45,8 +45,8 @@ var presets = []Preset{
 		Name:        tools.Text{EN: "Drafts allowed (ask)", JA: "下書きを許可 (確認あり)"},
 		Recommended: true,
 		Summary: tools.Text{
-			EN: "Public data is allowed; private data and drafts ask first; deletes are denied; submitting always needs you.",
-			JA: "公開情報は許可、非公開情報と下書きは事前に確認、削除は拒否します。提出には毎回あなたの承認が必要です。",
+			EN: "Public data is allowed; private data, drafts and submissions ask first; deletes are denied.",
+			JA: "公開情報は許可、非公開情報・下書き・提出は事前に確認し、削除は拒否します。",
 		},
 		perm: func(t tools.Tool) tools.Permission { return t.Default },
 	},
@@ -78,14 +78,9 @@ func LookupPreset(id PresetID) (Preset, bool) {
 	return Preset{}, false
 }
 
-// Permission returns the permission the preset assigns to t. Human-only tools
-// are clamped so a preset can never make them allow.
+// Permission returns the permission the preset assigns to t.
 func (p Preset) Permission(t tools.Tool) tools.Permission {
-	v := p.perm(t)
-	if t.HumanOnly() && v == tools.Allow {
-		return tools.Ask
-	}
-	return v
+	return p.perm(t)
 }
 
 // Apply returns a copy of c with every registry tool set to the preset value.

@@ -95,7 +95,6 @@ func TestToastsFitEightyColumns(t *testing.T) {
 		id   msgID
 		args []any
 	}{
-		{mHumanOnlyToastFmt, []any{"reports.create"}},
 		{mUseChangeKeysFmt, []any{"left/right h/l"}},
 		{mNothingToUndo, nil},
 		{mUndoneFmt, []any{"programs.allowlist +acme-corp, programs.allowlist +wonka, +3"}},

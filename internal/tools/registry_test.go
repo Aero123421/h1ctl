@@ -38,8 +38,8 @@ var specTable = []struct {
 	{"intents.attach", Drafts, "POST", "/v1/hackers/report_intents/{id}/attachments", Ask},
 	{"intents.delete", Destructive, "DELETE", "/v1/hackers/report_intents/{id}", Deny},
 	{"intents.detach", Destructive, "DELETE", "/v1/hackers/report_intents/{id}/attachments/{attachment_id}", Deny},
-	{"intents.submit", HumanOnly, "POST", "/v1/hackers/report_intents/{id}/submit", Ask},
-	{"reports.create", HumanOnly, "POST", "/v1/hackers/reports", Ask},
+	{"intents.submit", Submissions, "POST", "/v1/hackers/report_intents/{id}/submit", Ask},
+	{"reports.create", Submissions, "POST", "/v1/hackers/reports", Ask},
 }
 
 func TestRegistryMatchesSpec(t *testing.T) {
@@ -67,13 +67,13 @@ func TestRegistryMatchesSpec(t *testing.T) {
 	}
 }
 
-func TestHumanOnlyToolsCanNeverDefaultToAllow(t *testing.T) {
+func TestSubmissionToolsDefaultToAsk(t *testing.T) {
 	for _, tool := range All() {
-		if tool.HumanOnly() && tool.Default == Allow {
-			t.Errorf("%s is human-only but defaults to allow", tool.ID)
+		if tool.Submission() && tool.Default == Allow {
+			t.Errorf("%s is a submission tool but defaults to allow", tool.ID)
 		}
-		if tool.HumanOnly() && tool.ReadOnly() {
-			t.Errorf("%s is human-only but read-only; human-only tools must be writes", tool.ID)
+		if tool.Submission() && tool.ReadOnly() {
+			t.Errorf("%s is a submission tool but read-only; submission tools must be writes", tool.ID)
 		}
 	}
 }

@@ -15,7 +15,7 @@
    intents.delete      allow   ask     deny   
    intents.detach      allow   ask     deny   
  
-   HUMAN ONLY -----------------------------------------------------------------
+   SUBMISSIONS ----------------------------------------------------------------
  
  | List your draft report intents.                                             
  | Risk  Lists your draft report intents, which may describe unpatched         

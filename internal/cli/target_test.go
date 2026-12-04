@@ -173,7 +173,7 @@ func TestHourlyCapIsCheckedBeforeAnyLookup(t *testing.T) {
 	wantCode(t, r, ExitRateLimit, "rate_limited")
 	r = h.run("reports", "get", "--id", "123", "--dry-run")
 	wantCode(t, r, ExitOK, "")
-	if d := r.data(); d["decision"] != "deny" || d["reason"] != "rate_limited" || d["step"] != float64(8) {
+	if d := r.data(); d["decision"] != "deny" || d["reason"] != "rate_limited" || d["step"] != float64(7) {
 		t.Errorf("dry run = %v", d)
 	}
 	if n := len(h.reqs()); n != 0 {

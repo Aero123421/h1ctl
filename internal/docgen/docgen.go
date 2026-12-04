@@ -28,9 +28,6 @@ func ToolsTable() string {
 	b.WriteString("|---|---|---|---|---|---|\n")
 	for _, t := range tools.All() {
 		def := "`" + string(t.Default) + "`"
-		if t.HumanOnly() {
-			def = "`human-only`"
-		}
 		fmt.Fprintf(&b, "| %s | `%s` | `h1ctl %s` | `%s %s` | %s | %s |\n",
 			t.Category.Title().EN, t.ID, t.CLIPath(), t.Method, t.Path, def, escapeCell(t.Risk.EN))
 	}

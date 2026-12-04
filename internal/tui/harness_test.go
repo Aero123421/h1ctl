@@ -147,7 +147,7 @@ func newFakeBackend(t *testing.T) *fakeBackend {
 			{Handle: "example", Name: "Example Inc"},
 		},
 		entries: []audit.Entry{
-			entry(6, "2026-12-04T10:15:02Z", "intents.submit", "acme", audit.DecisionApprovalRequired, "human_only", audit.OutcomeBlocked, 3),
+			entry(6, "2026-12-04T10:15:02Z", "intents.submit", "acme", audit.DecisionApprovalRequired, "ask_policy", audit.OutcomeBlocked, 3),
 			entry(5, "2026-12-04T10:14:40Z", "reports.get", "acme", audit.DecisionApproved, "", audit.OutcomeOK, 0),
 			entry(4, "2026-12-04T09:58:11Z", "intents.delete", "acme", audit.DecisionDeny, "denied_by_policy", audit.OutcomeBlocked, 3),
 			entry(3, "2026-12-04T09:40:00Z", "scopes.list", "acme", audit.DecisionAllow, "", audit.OutcomeOK, 0),

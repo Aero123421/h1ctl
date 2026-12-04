@@ -40,7 +40,7 @@ func TestEvaluationOrderAndCodes(t *testing.T) {
 		{"public read allowed", "programs.list", nil, Allow, CodeAllowed, StepRateLimit},
 		{"private read asks", "reports.get", nil, Ask, CodeAskPolicy, StepRateLimit},
 		{"destructive denied by default", "intents.delete", nil, Deny, CodePolicyDeny, StepToolPolicy},
-		{"human-only asks with the human gate", "intents.submit", nil, Ask, CodeHumanOnly, StepRateLimit},
+		{"submission asks by default", "intents.submit", nil, Ask, CodeAskPolicy, StepRateLimit},
 		{"tamper beats everything", "programs.list", func(in *Input) {
 			in.State, in.StateProblem = config.StateTampered, "signature does not match"
 			in.Config.Mode = config.ModeStopped
@@ -59,12 +59,12 @@ func TestEvaluationOrderAndCodes(t *testing.T) {
 			in.Config.Tools["intents.create"] = tools.Allow
 			in.ForceReadOnly, in.ForceReason = true, "credentials came from H1_USERNAME/H1_API_TOKEN"
 		}, Deny, CodeReadOnlyForced, StepReadOnly},
-		{"forced read-only blocks human-only", "reports.create", func(in *Input) { in.ForceReadOnly = true },
+		{"forced read-only blocks submissions", "reports.create", func(in *Input) { in.ForceReadOnly = true },
 			Deny, CodeReadOnlyForced, StepReadOnly},
-		{"human-only can be denied", "intents.submit", func(in *Input) { in.Config.Tools["intents.submit"] = tools.Deny },
+		{"submission can be denied", "intents.submit", func(in *Input) { in.Config.Tools["intents.submit"] = tools.Deny },
 			Deny, CodePolicyDeny, StepToolPolicy},
-		{"human-only allow in config is still ask", "intents.submit", func(in *Input) { in.Config.Tools["intents.submit"] = tools.Allow },
-			Ask, CodeHumanOnly, StepRateLimit},
+		{"submission can be allowed in config", "intents.submit", func(in *Input) { in.Config.Tools["intents.submit"] = tools.Allow },
+			Allow, CodeAllowed, StepRateLimit},
 		{"tool missing from config is denied", "programs.list", func(in *Input) { delete(in.Config.Tools, "programs.list") },
 			Deny, CodePolicyDeny, StepToolPolicy},
 		{"allowlist ignores public reads", "scopes.list", func(in *Input) {
@@ -106,8 +106,8 @@ func TestEvaluationOrderAndCodes(t *testing.T) {
 			if d.Message == "" {
 				t.Error("every decision needs a message")
 			}
-			if d.HumanOnly != in.Tool.HumanOnly() {
-				t.Error("HumanOnly flag must follow the tool")
+			if d.Submission != in.Tool.Submission() {
+				t.Error("Submission flag must follow the tool")
 			}
 		})
 	}

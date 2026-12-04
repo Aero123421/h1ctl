@@ -4,7 +4,7 @@
  
    Time            Tool               Program                         Decision                              Outcome
  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- ▎ 12-04 19:15:02  intents.submit     acme                             approval_required  human_only         blocked   
+ ▎ 12-04 19:15:02  intents.submit     acme                             approval_required  ask_policy         blocked   
    12-04 19:14:40  reports.get        acme                             approved                              ok 
    12-04 18:58:11  intents.delete     acme                             deny  denied_by_policy                blocked 
    12-04 18:40:00  scopes.list        acme                             allow                                 ok 
@@ -34,7 +34,7 @@
  
  
  
- ▎ #6 2026-12-04 19:15:02 JST approval_required (human_only) exit 3 42 ms                                              
+ ▎ #6 2026-12-04 19:15:02 JST approval_required (ask_policy) exit 3 42 ms                                              
  ▎ enter: show intents.submit in Permissions                                                                           
                                                                                                            entry 1 of 6
   ↑↓  move   f  blocked only   enter  show tool   tab  screens   ?  help   q  quit

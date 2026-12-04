@@ -12,9 +12,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// HumanOnlyDelay is how long a human-only prompt ignores keys, so a reflexive
-// "y" typed before the details were read can never submit a report.
-const HumanOnlyDelay = time.Second
+// SubmissionDelay is how long a submission approval prompt ignores keys, so a
+// reflexive "y" typed before the details were read can never submit a report.
+const SubmissionDelay = time.Second
 
 // ErrCancelled is returned when the human aborts input with Ctrl+C or Ctrl+D.
 var ErrCancelled = errors.New("cancelled")
@@ -63,7 +63,7 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 	msg := promptText(p.Lang)
 	w := &crlfWriter{t: t}
 
-	w.printf("\n%s\n", msg.header(p.Tool.HumanOnly()))
+	w.printf("\n%s\n", msg.header(p.Tool.Submission()))
 	cols := width(t)
 	labelWidth := msg.labelWidth()
 	// Values wrap here, at the terminal's width, with every continuation
@@ -84,11 +84,11 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 	if p.Account != "" {
 		row(msg.account, "@"+clean(p.Account, lineOpts))
 	}
-	if p.Tool.HumanOnly() {
+	if p.Tool.Submission() {
 		row(msg.title, orUnknown(clean(p.Title, lineOpts), msg.unknown))
 	}
 	row(msg.program, clean(p.Program, lineOpts))
-	if p.Tool.HumanOnly() {
+	if p.Tool.Submission() {
 		row(msg.severity, orUnknown(clean(p.Severity, lineOpts), msg.unknown))
 	}
 	row(msg.input, clean(p.Summary, lineOpts)+"  "+msg.viewHint)
@@ -96,9 +96,9 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 	row(msg.effect, p.Tool.Risk.In(p.Lang))
 	w.printf("\n")
 
-	if p.Tool.HumanOnly() {
+	if p.Tool.Submission() {
 		w.printf("%s\n", msg.wait)
-		sleep(HumanOnlyDelay)
+		sleep(SubmissionDelay)
 	}
 	if err := t.Flush(); err != nil {
 		return false, fmt.Errorf("flushing terminal input: %w", err)
@@ -361,15 +361,15 @@ func lastSpace(rs []rune) int {
 	return -1
 }
 
-func (m promptMessages) header(humanOnly bool) string {
-	if humanOnly {
+func (m promptMessages) header(submission bool) string {
+	if submission {
 		return m.headerHuman
 	}
 	return m.headerAsk
 }
 
 func (m promptMessages) question(t tools.Tool) string {
-	if t.HumanOnly() {
+	if t.Submission() {
 		return fmt.Sprintf(m.humanQuestion, t.ID)
 	}
 	return fmt.Sprintf(m.runQuestion, t.ID)
@@ -379,7 +379,7 @@ func promptText(lang string) promptMessages {
 	if lang == "ja" {
 		return promptMessages{
 			headerAsk:     "h1ctl needs your OK (承認が必要です)",
-			headerHuman:   "h1ctl needs your OK (人間のみが実行できる操作です)",
+			headerHuman:   "h1ctl needs your OK (レポート提出の確認)",
 			tool:          "ツール",
 			account:       "アカウント",
 			upload:        "送信ファイル",
@@ -400,7 +400,7 @@ func promptText(lang string) promptMessages {
 	}
 	return promptMessages{
 		headerAsk:     "h1ctl needs your OK",
-		headerHuman:   "h1ctl needs your OK: HUMAN-ONLY ACTION",
+		headerHuman:   "h1ctl needs your OK: REPORT SUBMISSION",
 		tool:          "tool",
 		account:       "account",
 		upload:        "upload",

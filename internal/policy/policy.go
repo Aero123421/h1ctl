@@ -6,12 +6,12 @@
 //
 // Steps run in SPEC.md order and short-circuit on the first denial:
 //
-//  1. tamper check      5. per-tool policy
-//  2. kill switch       6. program allowlist
-//  3. read-only mode    7. argument constraints
-//  4. human-only gate   8. hourly rate cap
+//  1. tamper check      5. program allowlist
+//  2. kill switch       6. argument constraints
+//  3. read-only mode    7. hourly rate cap
+//  4. per-tool policy
 //
-// Steps 1–5 need no gathered facts. Callers run Precheck first and gather
+// Steps 1–4 need no gathered facts. Callers run Precheck first and gather
 // facts only when it does not deny, so a blocked call never causes I/O.
 package policy
 
@@ -54,7 +54,6 @@ const (
 	StepTamper Step = iota + 1
 	StepKillSwitch
 	StepReadOnly
-	StepHumanOnly
 	StepToolPolicy
 	StepProgramAllowlist
 	StepArgumentConstraints
@@ -69,7 +68,6 @@ type Code string
 const (
 	CodeAllowed            Code = "allowed"
 	CodeAskPolicy          Code = "ask_policy"
-	CodeHumanOnly          Code = "human_only"
 	CodeConfigTampered     Code = "config_tampered"
 	CodeConfigUnverifiable Code = "config_unverifiable"
 	CodeKillSwitch         Code = "kill_switch"
@@ -92,9 +90,10 @@ type Decision struct {
 	// Message explains the decision in plain English for the JSON error
 	// and the audit log. It contains no secrets.
 	Message string
-	// HumanOnly means approval must use the human-only prompt (title,
-	// program and severity shown; keys ignored for one second).
-	HumanOnly bool
+	// Submission means the tool submits a report; when Verdict is Ask,
+	// approval verifies the target, shows title/program/severity and
+	// ignores keys for one second.
+	Submission bool
 }
 
 // Denied reports whether the call must not run.
@@ -157,12 +156,12 @@ type AttachmentFact struct {
 	file  *os.File   // the opened file; nil unless it is a regular file
 }
 
-// Precheck runs steps 1–5. A denial is final. Otherwise the verdict is
-// provisional: gather the facts steps 6–8 need and call Evaluate.
+// Precheck runs steps 1–4. A denial is final. Otherwise the verdict is
+// provisional: gather the facts steps 5–7 need and call Evaluate.
 func Precheck(in Input) Decision {
 	t, cfg := in.Tool, in.Config
 	deny := func(step Step, code Code, format string, args ...any) Decision {
-		return Decision{Verdict: Deny, Step: step, Code: code, Message: fmt.Sprintf(format, args...), HumanOnly: t.HumanOnly()}
+		return Decision{Verdict: Deny, Step: step, Code: code, Message: fmt.Sprintf(format, args...), Submission: t.Submission()}
 	}
 
 	// 1. Tamper check: never trust a config we could not verify.
@@ -190,28 +189,19 @@ func Precheck(in Input) Decision {
 			return deny(StepReadOnly, CodeReadOnlyMode, "%s writes data, and h1ctl is in read-only mode", t.ID)
 		}
 	}
-	// 4. Human-only gate: these tools can never run without a human, so
-	// the best they can get is Ask. Step 5 can still deny them.
-	floor := Allow
-	if t.HumanOnly() {
-		floor = Ask
-	}
-	// 5. Per-tool policy; tools missing from the config are denied.
+	// 4. Per-tool policy; tools missing from the config are denied.
+	verdict := Allow
 	switch p := cfg.Permission(t); {
 	case p == tools.Deny:
 		return deny(StepToolPolicy, CodePolicyDeny, "%s is set to deny in the h1ctl config", t.ID)
 	case p == tools.Ask:
-		floor = Ask
+		verdict = Ask
 	}
-	d := Decision{Verdict: floor, Step: StepToolPolicy, Code: CodeAllowed, HumanOnly: t.HumanOnly()}
-	switch {
-	case t.HumanOnly():
-		d.Code = CodeHumanOnly
-		d.Message = fmt.Sprintf("%s requires human approval", t.ID)
-	case floor == Ask:
+	d := Decision{Verdict: verdict, Step: StepToolPolicy, Code: CodeAllowed, Submission: t.Submission()}
+	if verdict == Ask {
 		d.Code = CodeAskPolicy
 		d.Message = fmt.Sprintf("%s requires human approval", t.ID)
-	default:
+	} else {
 		d.Message = fmt.Sprintf("%s is allowed", t.ID)
 	}
 	return d
@@ -234,8 +224,8 @@ func NeedsAttachment(t tools.Tool) bool {
 	return false
 }
 
-// Evaluate runs all eight steps and returns the first denial, or the
-// verdict from steps 4–5 (Allow or Ask) when nothing denies.
+// Evaluate runs all seven steps and returns the first denial, or the
+// verdict from step 4 (Allow or Ask) when nothing denies.
 func Evaluate(in Input) Decision {
 	d := Precheck(in)
 	if d.Denied() {
@@ -243,7 +233,7 @@ func Evaluate(in Input) Decision {
 	}
 	t, cfg := in.Tool, in.Config
 	deny := func(step Step, code Code, format string, args ...any) Decision {
-		return Decision{Verdict: Deny, Step: step, Code: code, Message: fmt.Sprintf(format, args...), HumanOnly: t.HumanOnly()}
+		return Decision{Verdict: Deny, Step: step, Code: code, Message: fmt.Sprintf(format, args...), Submission: t.Submission()}
 	}
 
 	// 6. Program allowlist.
@@ -294,12 +284,12 @@ func Evaluate(in Input) Decision {
 	return d
 }
 
-// RateCapDenial is the step 8 denial for t once it has made its hourly cap
+// RateCapDenial is the step 7 denial for t once it has made its hourly cap
 // of calls. It needs no other fact, so the CLI also uses it to deny a capped
 // tool before looking anything up, and when the audit log refuses to record
 // one more call.
 func RateCapDenial(t tools.Tool) Decision {
-	return Decision{Verdict: Deny, Step: StepRateLimit, Code: CodeRateLimited, HumanOnly: t.HumanOnly(),
+	return Decision{Verdict: Deny, Step: StepRateLimit, Code: CodeRateLimited, Submission: t.Submission(),
 		Message: fmt.Sprintf("%s reached its limit of %d calls per hour; try again later", t.ID, t.HourlyCap())}
 }
 

@@ -103,11 +103,7 @@ func (a *app) printToolHelp(w io.Writer, t tools.Tool) {
 	}
 }
 
-// defaultLabel renders a tool's default permission the way SPEC.md's table
-// does: human-only tools read "human-only".
+// defaultLabel renders a tool's default permission.
 func defaultLabel(t tools.Tool) string {
-	if t.HumanOnly() {
-		return "human-only"
-	}
 	return string(t.Default)
 }

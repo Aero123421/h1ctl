@@ -35,21 +35,23 @@ func TestStartupRendersBeforeAnyBackendCall(t *testing.T) {
 	h.contains("@alice", "signed", "programs.list")
 }
 
-func TestHumanOnlyToolCannotBecomeAllow(t *testing.T) {
+func TestSubmissionToolCanBecomeAllowWithLooserReview(t *testing.T) {
 	h := newTestHarness(t)
 	h.selectRow("intents.submit")
 	h.press("left")
-	if got := h.m.st.draft.Permission(mustTool(t, "intents.submit")); got != tools.Ask {
-		t.Fatalf("intents.submit = %s after left, want ask", got)
+	if got := h.m.st.draft.Permission(mustTool(t, "intents.submit")); got != tools.Allow {
+		t.Fatalf("intents.submit = %s after left, want allow", got)
 	}
-	h.contains("intents.submit is human-only: never allow; each run needs your y in a terminal.")
+	if !h.m.st.HasRiskierChange() {
+		t.Fatal("changing intents.submit from ask to allow must be classified as looser")
+	}
+	h.press("right")
+	if got := h.m.st.draft.Permission(mustTool(t, "intents.submit")); got != tools.Ask {
+		t.Errorf("intents.submit = %s after right, want ask", got)
+	}
 	h.press("right")
 	if got := h.m.st.draft.Permission(mustTool(t, "intents.submit")); got != tools.Deny {
-		t.Errorf("intents.submit = %s after right, want deny", got)
-	}
-	h.press("left")
-	if got := h.m.st.draft.Permission(mustTool(t, "intents.submit")); got != tools.Ask {
-		t.Errorf("deny -> ask must be allowed, got %s", got)
+		t.Errorf("intents.submit = %s after second right, want deny", got)
 	}
 }
 
@@ -323,7 +325,7 @@ func TestFilterTakesTypedKeysAndClears(t *testing.T) {
 	}
 	h.typeText("PAYMENT")
 	h.contains("payments.balance", "payments.earnings", "payments.payouts", "PRIVATE READ")
-	h.lacks("programs.list", "PUBLIC READ", "HUMAN ONLY")
+	h.lacks("programs.list", "PUBLIC READ", "SUBMISSIONS")
 	if h.m.perms.cursor != "payments.balance" {
 		t.Errorf("cursor = %q, want the first visible row", h.m.perms.cursor)
 	}

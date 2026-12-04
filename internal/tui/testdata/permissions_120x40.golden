@@ -29,9 +29,9 @@
    intents.delete      allow   ask     deny                          │                                                │
    intents.detach      allow   ask     deny                          │                                                │
                                                                      │                                                │
-   HUMAN ONLY ─────────────────────────────────────────────────────  │                                                │
-   intents.submit      -       ask     deny   human-only             │                                                │
-   reports.create      -       ask     deny   human-only             │                                                │
+   SUBMISSIONS ────────────────────────────────────────────────────  │                                                │
+   intents.submit      allow   ask     deny                          │                                                │
+   reports.create      allow   ask     deny                          │                                                │
                                                                      │                                                │
                                                                      │                                                │
                                                                      │                                                │
