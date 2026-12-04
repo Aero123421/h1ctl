@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/Aero123421/h1ctl/internal/config"
+	"github.com/Aero123421/h1ctl/internal/tools"
 )
 
 // scrolled windows lines at off for h lines and appends a range indicator
@@ -143,10 +144,26 @@ type reviewOverlay struct {
 
 func (o *reviewOverlay) busy() bool { return o.saving }
 
-// tone warns in the border when saving needs y: looser changes, or
-// re-signing a config that was tampered with.
+func hasAllowedSubmission(c config.Config) bool {
+	for _, t := range tools.All() {
+		if t.Submission() && c.Permission(t) == tools.Allow {
+			return true
+		}
+	}
+	return false
+}
+
+func submissionScopeLabel(lang config.Language, p config.Programs) string {
+	if p.Mode == config.ProgramsListed {
+		return trf(lang, mListedFmt, len(p.Allowlist))
+	}
+	return string(config.ProgramsAll)
+}
+
+// tone warns in the border when saving needs y: looser changes, an allowed
+// submission tool, or re-signing a config that was tampered with.
 func (o *reviewOverlay) tone(m Model) tone {
-	if o.resign || m.st.HasRiskierChange() {
+	if o.resign || m.st.HasRiskierChange() || hasAllowedSubmission(m.st.draft) {
 		return toneDanger
 	}
 	return toneInfo
@@ -156,7 +173,7 @@ func (o *reviewOverlay) context(m Model) keyCtx {
 	switch {
 	case o.saving:
 		return ctxBusy
-	case o.resign || m.st.HasRiskierChange():
+	case o.resign || m.st.HasRiskierChange() || hasAllowedSubmission(m.st.draft):
 		return ctxReviewLooser
 	}
 	return ctxReview
@@ -178,7 +195,7 @@ func (o *reviewOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	case is(msg, keyYes):
 		return o.save(m)
 	case is(msg, keyEnter):
-		if o.resign || m.st.HasRiskierChange() {
+		if o.resign || m.st.HasRiskierChange() || hasAllowedSubmission(m.st.draft) {
 			o.rejected = true
 			return nil
 		}
@@ -200,6 +217,10 @@ func (o *reviewOverlay) layout(m Model, th theme, w, h int) ([]string, int) {
 		return th.callout(t, wrapStyled(th.text(t), s, w-2, n), w)
 	}
 	var foot []string
+	if !o.saving && o.err == nil && hasAllowedSubmission(m.st.draft) {
+		scope := submissionScopeLabel(lang, m.st.draft.Programs)
+		foot = append(foot, note(toneDanger, trf(lang, mReviewSubmissionAllowFmt, scope), 2)...)
+	}
 	switch {
 	case o.saving:
 		foot = []string{th.accent.Render(th.spinnerFrame(m.frame)) + " " + th.secondary.Render(tr(lang, mSaving))}
@@ -208,13 +229,13 @@ func (o *reviewOverlay) layout(m Model, th theme, w, h int) ([]string, int) {
 	case o.err != nil:
 		foot = note(toneDanger, trf(lang, mSaveFailedFmt, disp(o.err.Error())), 3)
 	case o.rejected:
-		foot = note(toneWarn, tr(lang, mReviewEnterRejected), 2)
+		foot = append(foot, note(toneWarn, tr(lang, mReviewEnterRejected), 2)...)
 	case o.resign:
-		foot = note(toneWarn, tr(lang, mResignNote), 2)
+		foot = append(foot, note(toneWarn, tr(lang, mResignNote), 2)...)
 	case m.st.HasRiskierChange():
-		foot = note(toneDanger, tr(lang, mReviewLooserNote), 2)
+		foot = append(foot, note(toneDanger, tr(lang, mReviewLooserNote), 2)...)
 	default:
-		foot = note(toneOK, tr(lang, mReviewStricterNote), 2)
+		foot = append(foot, note(toneOK, tr(lang, mReviewStricterNote), 2)...)
 	}
 	return append([]string{""}, foot...), max(1, h-len(foot)-1)
 }

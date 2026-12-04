@@ -37,7 +37,7 @@ Only the latest minor release line gets security fixes. For example, when 1.4.x 
 
 These problems are in scope:
 
-- A way to run a tool that the policy denies, or to run an `ask` or human-only tool without approval, without running your own code as the victim's user.
+- A way to run a tool that the configured policy denies, or to run a tool configured as `ask` without approval, without running your own code as the victim's user.
 - Text in an API response that escapes the sanitizer. Examples are an active terminal escape sequence, hidden Unicode that is not shown as `\u{XXXX}`, or output that spoofs the approval prompt.
 - A way to make h1ctl accept a modified, deleted, or rolled-back config without reporting `tampered`.
 - An API token or report content that reaches stdout, stderr, the audit log, or a file other than the keychain.

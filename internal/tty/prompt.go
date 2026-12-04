@@ -28,7 +28,7 @@ type Prompt struct {
 	// human notices if stored credentials were swapped.
 	Account string
 	Program string
-	// Title and Severity describe what a human-only tool would submit;
+	// Title and Severity describe what a submission tool would submit;
 	// empty when unknown.
 	Title    string
 	Severity string
@@ -51,8 +51,8 @@ var (
 
 // Approve shows p on t and reports whether the human explicitly answered y.
 // Input typed before the question appears is flushed; Enter and every other
-// key cancel. For human-only tools the question only appears after
-// HumanOnlyDelay, and keys pressed during the delay are discarded. If the
+// key cancel. For submission tools the question only appears after
+// SubmissionDelay, and keys pressed during the delay are discarded. If the
 // terminal output fails, the human may not have seen the question, so Approve
 // cancels with an error instead of reading an answer. sleep is injectable for
 // tests (nil means time.Sleep).

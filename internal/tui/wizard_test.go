@@ -45,7 +45,7 @@ func TestWizardHappyPath(t *testing.T) {
 	h.contains("[1 Permissions]", "signed")
 	// The first save creates the config, so the summary reports how the
 	// chosen read-only preset differs from the defaults: the three draft
-	// tools and the two human-only tools go from ask to deny.
+	// tools and the two submission tools go from ask to deny.
 	want := "Created config: 5 changes from the defaults: intents.create ask->deny, intents.update ask->deny, " +
 		"intents.attach ask->deny, intents.submit ask->deny, and 1 more"
 	if got := h.m.summary(); got != want {

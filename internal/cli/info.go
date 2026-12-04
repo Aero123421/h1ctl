@@ -73,7 +73,7 @@ type policyContext struct {
 }
 
 // runTools prints the catalog with each tool's effective permission (engine
-// steps 1–5; steps 6–8 depend on the arguments of a concrete call).
+// steps 1–4; steps 5–7 depend on the arguments of a concrete call).
 func (a *app) runTools(args []string) int {
 	fs := newFlagSet("tools")
 	lang := langFlag(fs)

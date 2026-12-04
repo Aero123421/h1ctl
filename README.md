@@ -395,13 +395,13 @@ If h1ctl cannot write the JSON object to stdout, for example because the reading
 | Flag | Applies to | Meaning |
 |---|---|---|
 | `--program`, `--id`, `--attachment-id`, `--query`, `--sort` | Tools that take them | Tool parameters. `h1ctl tools` lists them per tool. |
-| `--file path.json`, `--file -` | Write tools | The JSON request body from a file, or from stdin with `-`. It holds either the attributes object or a full JSON:API document; `null`, arrays, and trailing data are rejected. h1ctl reads it only after steps 1 to 5 of the [permission engine](#permission-engine) let the call through, so a blocked call never opens the file. For `intents attach`, `--file` is the path of the file to upload. |
+| `--file path.json`, `--file -` | Write tools | The JSON request body from a file, or from stdin with `-`. It holds either the attributes object or a full JSON:API document; `null`, arrays, and trailing data are rejected. h1ctl reads it only after Precheck steps 1 to 4 and the early rate-cap check pass, so a call denied there never opens the file. For `intents attach`, `--file` is the path of the file to upload. |
 | `--fields a,b.c` | All tools | Keep only these keys in each object. |
 | `--page`, `--page-size` | Paginated tools | Page number (default 1) and size (default 25, maximum 100). |
 | `--all`, `--max-items` | Paginated tools | Fetch every page, up to `--max-items` (default 500, maximum 50000). |
 | `--dry-run` | All tools | Evaluate the policy and preview the request. Nothing is sent, and h1ctl never prompts. |
 
-With `--dry-run`, h1ctl exits `0` and prints the verdict in `data.decision`, the reason, and a sanitized request preview. If the program allowlist is on, a dry run may send read-only requests to find out which program a report or report intent belongs to: the object itself and, when HackerOne names the program only by ID, your program list. These lookups count against the internal lookup budget (see [Hourly caps](#hourly-caps)). A dry run never reveals a looked-up program that is not on the allowlist. For `intents attach`, the preview shows the file's name and size only when the file is inside an allowed directory, and h1ctl never reads its content; a denied call previews only the method and URL. A call that steps 1 to 5 deny previews no request body, because h1ctl never opened `--file`.
+With `--dry-run`, h1ctl exits `0` and prints the verdict in `data.decision`, the reason, and a sanitized request preview. If the program allowlist is on, a dry run may send read-only requests to find out which program a report or report intent belongs to: the object itself and, when HackerOne names the program only by ID, your program list. These lookups count against the internal lookup budget (see [Hourly caps](#hourly-caps)). A dry run never reveals a looked-up program that is not on the allowlist. For `intents attach`, the preview shows the file's name and size only when the file is inside an allowed directory, and h1ctl never reads its content; a denied call previews only the method and URL. A call that Precheck steps 1 to 4 or the early rate-cap check deny previews no request body, because h1ctl never opened `--file`.
 
 ### Exit codes
 
@@ -499,7 +499,7 @@ h1ctl is a guardrail, not a sandbox. It assumes the agent is not malicious but c
 
 - **Prompt injection.** Text in a program policy, a scope instruction, or a Hacktivity report tells the agent to read your private reports or submit something. The policy, the program allowlist, and approval prompts limit what the agent can do in response.
 - **Runaway loops.** An agent retries or paginates without end. Hourly caps, client-side rate limits, and the `--max-items` cap stop it.
-- **Accidental destructive calls.** Deletes are denied by default. Submitting a report always needs a person at a terminal.
+- **Accidental destructive or submission calls.** Deletes are denied by default, and report submissions (`intents.submit`, `reports.create`) default to `ask` (verifying the target and waiting one second before accepting `y`). Explicitly setting a submission tool to `allow` removes per-call terminal confirmation and should only be used in workflows where human validation happens elsewhere (HackerOne's Code of Conduct requires human investigation and validation before submitting). Pairing `allow` with a `listed` program allowlist limits which programs can receive submissions.
 - **Terminal escapes and Unicode smuggling.** Hidden characters and escape sequences become visible text before they reach the agent or your terminal.
 - **Credential exposure to the agent.** After `h1ctl auth login`, the token stays in the keychain. It never appears in flags, output, or the audit log. Credentials in `H1_USERNAME` and `H1_API_TOKEN` are visible to any process that can read the environment.
 - **Silent config edits.** An agent edits `config.json` to loosen the policy. The signature check fails, and h1ctl denies every tool with exit code `7`.

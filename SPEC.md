@@ -82,7 +82,7 @@ Evaluation order (strictly short-circuiting on first denial):
 ### Tool Command Conventions
 - Commands are generated from the authoritative Tool Registry.
 - All inputs use named flags (`--program`, `--id`, `--query`, `--file`, `--fields`, `--page`, `--page-size`, `--all`, `--max-items`, `--dry-run`).
-- Write bodies use `--file <path>` or stdin (`--file -`), never long CLI args. The body is read only after permission steps 1–5 pass, so a denied call never opens the file; it must be one JSON object (`null`, arrays and trailing data are rejected).
+- Write bodies use `--file <path>` or stdin (`--file -`), never long CLI args. The body is read only after Precheck steps 1–4 and the early rate-cap check pass, so a call denied there never opens the file; it must be one JSON object (`null`, arrays and trailing data are rejected).
 - `--dry-run` evaluates the full permission engine (without prompting/mutating) and outputs the permission verdict plus sanitized request preview. Target lookups it needs count against the `internal.lookup` budget. An `intents attach` preview names the file and its size only when the file is inside an allowed directory, never reads its content, and omits the upload for a denied or missing file.
 - JSON:API `data` / `attributes` / `relationships` responses are flattened into clean, flat JSON objects.
 - `--fields a,b,c` filters returned object keys to minimize AI token usage.

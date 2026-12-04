@@ -159,6 +159,7 @@ const (
 	mRiskStricter
 	mRiskNeutral
 	mReviewLooserNote
+	mReviewSubmissionAllowFmt
 	mReviewEnterRejected
 	mReviewStricterNote
 	mResignNote
@@ -386,8 +387,9 @@ var messages = map[msgID]tools.Text{
 	mRiskLooser:          {EN: "LOOSER", JA: "緩和"},
 	mRiskStricter:        {EN: "stricter", JA: "強化"},
 	mRiskNeutral:         {EN: "neutral", JA: "影響なし"},
-	mReviewLooserNote:    {EN: "Includes LOOSER changes (!): only y saves.", JA: "緩和 (!) を含むため、y でのみ保存できます。"},
-	mReviewEnterRejected: {EN: "enter does not save looser changes. Press y to save or esc to keep editing.", JA: "緩和を含む変更は enter では保存しません。y で保存、esc で編集に戻ります。"},
+	mReviewLooserNote:         {EN: "Includes LOOSER changes (!): only y saves.", JA: "緩和 (!) を含むため、y でのみ保存できます。"},
+	mReviewSubmissionAllowFmt: {EN: "Submission allow active (programs: %s): removes per-call approval for report submission.", JA: "提出ツールが allow です (プログラム範囲: %s)。確認なしで提出できるようになります。"},
+	mReviewEnterRejected:      {EN: "enter does not save looser changes. Press y to save or esc to keep editing.", JA: "緩和を含む変更は enter では保存しません。y で保存、esc で編集に戻ります。"},
 	mReviewStricterNote:  {EN: "Stricter or neutral changes only: enter or y saves.", JA: "強化または影響なしの変更のみ: enter か y で保存します。"},
 	mResignNote:          {EN: "Re-signing makes h1ctl trust and enforce exactly this config. Only y re-signs.", JA: "再署名すると h1ctl はこの設定を信頼して適用します。y でのみ再署名します。"},
 	mResignEmpty:         {EN: "No differences from the safe defaults.", JA: "安全な既定値との差分はありません。"},

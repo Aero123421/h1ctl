@@ -132,7 +132,7 @@ func (a *app) runTool(t tools.Tool, argv []string) int {
 			return a.abortAs(c, f, audit.DecisionApprovalRequired, audit.OutcomeBlocked)
 		case f != nil && f.code == codeCancelled:
 			return a.abortAs(c, f, audit.DecisionCancelled, audit.OutcomeCancelled)
-		case f != nil: // the target of a human-only call could not be verified
+		case f != nil: // the target of a submission call could not be verified
 			return a.abort(c, f, audit.DecisionNone)
 		case !approved:
 			f := fail(codeCancelled, "the user declined to run %s", id)
@@ -219,7 +219,7 @@ func (a *app) abortAs(c *call, f *failure, decision audit.Decision, outcome audi
 }
 
 // approve asks the human, or fails with approval_required when no human
-// can be asked. A human-only prompt must show where the call goes, so its
+// can be asked. A submission prompt must show where the call goes, so its
 // target is verified first and any failure to do so ends the call before
 // anyone is asked.
 func (a *app) approve(c *call) (bool, *failure) {
@@ -268,7 +268,7 @@ func (a *app) approve(c *call) (bool, *failure) {
 	return ok, nil
 }
 
-// verifyTarget resolves the target of a human-only call, unless the
+// verifyTarget resolves the target of a submission call, unless the
 // allowlist already did, and fails unless the target names a program.
 func (a *app) verifyTarget(c *call) *failure {
 	if c.target == nil {

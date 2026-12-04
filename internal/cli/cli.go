@@ -48,7 +48,7 @@ type Env struct {
 	// (see tty.Interactive); OpenTerminal opens the controlling terminal.
 	Interactive  bool
 	OpenTerminal func() (tty.Terminal, error)
-	// Sleep implements the human-only prompt delay.
+	// Sleep implements the submission prompt delay.
 	Sleep func(time.Duration)
 	// NewClient builds the HackerOne client; tests point it at httptest.
 	NewClient func(config.Credentials, h1api.Options) (*h1api.Client, error)

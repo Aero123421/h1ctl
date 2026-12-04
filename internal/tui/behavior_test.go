@@ -35,7 +35,7 @@ func TestStartupRendersBeforeAnyBackendCall(t *testing.T) {
 	h.contains("@alice", "signed", "programs.list")
 }
 
-func TestSubmissionToolCanBecomeAllowWithLooserReview(t *testing.T) {
+func TestSubmissionToolCanBecomeAllowWithWarningAndYConfirm(t *testing.T) {
 	h := newTestHarness(t)
 	h.selectRow("intents.submit")
 	h.press("left")
@@ -45,6 +45,25 @@ func TestSubmissionToolCanBecomeAllowWithLooserReview(t *testing.T) {
 	if !h.m.st.HasRiskierChange() {
 		t.Fatal("changing intents.submit from ask to allow must be classified as looser")
 	}
+
+	// Open review: shows submission-specific warning with scope, rejects Enter, saves on y.
+	h.press("s")
+	h.contains("Submission allow active (programs: all)")
+	h.press("enter")
+	if h.b.saves != 0 {
+		t.Fatal("enter must not save submission allow")
+	}
+	h.contains("enter does not save looser changes")
+	h.press("y")
+	if h.b.saves != 1 {
+		t.Fatalf("saves = %d after y, want 1", h.b.saves)
+	}
+	if got := h.b.lastSaved.Permission(mustTool(t, "intents.submit")); got != tools.Allow {
+		t.Errorf("saved intents.submit = %s, want allow", got)
+	}
+
+	// Moving right from allow goes ask -> deny cleanly.
+	h.selectRow("intents.submit")
 	h.press("right")
 	if got := h.m.st.draft.Permission(mustTool(t, "intents.submit")); got != tools.Ask {
 		t.Errorf("intents.submit = %s after right, want ask", got)
@@ -52,6 +71,30 @@ func TestSubmissionToolCanBecomeAllowWithLooserReview(t *testing.T) {
 	h.press("right")
 	if got := h.m.st.draft.Permission(mustTool(t, "intents.submit")); got != tools.Deny {
 		t.Errorf("intents.submit = %s after second right, want deny", got)
+	}
+}
+
+func TestTamperedRecoveryShowsSubmissionAllowWarning(t *testing.T) {
+	unverified := config.Default()
+	unverified.Tools["reports.create"] = tools.Allow
+	unverified.Programs = config.Programs{Mode: config.ProgramsListed, Allowlist: []string{"acme"}}
+	h := newTestHarnessWith(t, func(b *fakeBackend) {
+		b.loaded = config.Loaded{
+			State:      config.StateTampered,
+			Config:     config.Default(),
+			Unverified: &unverified,
+			Problem:    "signature does not match",
+		}
+	})
+	h.press("s")
+	h.contains("Submission allow active (programs: listed (1))")
+	h.press("enter")
+	if h.b.recovers != 0 {
+		t.Fatal("enter must not re-sign a tampered config with submission allow")
+	}
+	h.press("y")
+	if h.b.recovers != 1 {
+		t.Fatalf("recovers = %d after y, want 1", h.b.recovers)
 	}
 }
 

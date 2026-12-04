@@ -13,7 +13,7 @@ import (
 )
 
 // fakeTerm models a human at a terminal over time: pre is typed before the
-// prompt appears, during is typed while a human-only prompt waits, after is
+// prompt appears, during is typed while a submission prompt waits, after is
 // typed once the question is visible (i.e. after the last Flush).
 type fakeTerm struct {
 	out              bytes.Buffer

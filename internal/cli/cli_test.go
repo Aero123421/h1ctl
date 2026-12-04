@@ -195,24 +195,112 @@ func TestSubmissionSubmitShowsDetailsAndDelays(t *testing.T) {
 	}
 }
 
-func TestSubmissionToolConfiguredAllowRunsWithoutPrompt(t *testing.T) {
-	h := newHarness(t)
-	h.login()
-	h.configure(func(c *config.Config) { c.Tools["intents.submit"] = tools.Allow })
-	r := h.run("intents", "submit", "--id", "55")
-	wantCode(t, r, ExitOK, "")
-	if len(h.prompts) != 0 || len(h.slept) != 0 {
-		t.Errorf("allowed submit should not prompt or sleep: prompts=%d slept=%v", len(h.prompts), h.slept)
-	}
-	var submitted bool
-	for _, q := range h.reqs() {
-		if q.Method == "POST" && q.Path == "/v1/hackers/report_intents/55/submit" {
-			submitted = true
+func TestSubmissionToolsConfiguredAllow(t *testing.T) {
+	t.Run("intents.submit allow runs without prompt and respects allowlist", func(t *testing.T) {
+		h := newHarness(t)
+		h.login()
+		h.routes["GET /v1/hackers/report_intents/88"] = jsonRoute(200, `{"data":{"id":"88","type":"report-intent",
+			"attributes":{"title":"Other draft"},
+			"relationships":{"program":{"data":{"id":"2","type":"program","attributes":{"handle":"other"}}}}}}`)
+		h.configure(func(c *config.Config) {
+			c.Tools["intents.submit"] = tools.Allow
+			c.Programs = config.Programs{Mode: config.ProgramsListed, Allowlist: []string{"acme"}}
+		})
+		// Allowlisted intent 55 (acme) runs without prompt.
+		r := h.run("intents", "submit", "--id", "55")
+		wantCode(t, r, ExitOK, "")
+		if len(h.prompts) != 0 || len(h.slept) != 0 {
+			t.Errorf("allowed submit should not prompt or sleep: prompts=%d slept=%v", len(h.prompts), h.slept)
 		}
-	}
-	if !submitted {
-		t.Error("allowed submit was not sent")
-	}
+		var submitted bool
+		for _, q := range h.reqs() {
+			if q.Method == "POST" && q.Path == "/v1/hackers/report_intents/55/submit" {
+				submitted = true
+			}
+		}
+		if !submitted {
+			t.Error("allowed submit was not sent")
+		}
+		// Unlisted intent 88 (other) is denied with zero POSTs.
+		h.reset()
+		r = h.run("intents", "submit", "--id", "88")
+		wantCode(t, r, ExitPolicy, "program_not_allowed")
+		for _, q := range h.reqs() {
+			if q.Method == "POST" {
+				t.Errorf("unlisted submit must not POST: %+v", q)
+			}
+		}
+	})
+
+	t.Run("reports.create allow respects allowlist, dry-run, read-only, tamper and hourly cap", func(t *testing.T) {
+		h := newHarness(t)
+		h.login()
+		h.routes["POST /v1/hackers/reports"] = jsonRoute(201,
+			`{"data":{"id":"900","type":"report","attributes":{"title":"SQLi"}}}`)
+		h.configure(func(c *config.Config) {
+			c.Tools["reports.create"] = tools.Allow
+			c.Programs = config.Programs{Mode: config.ProgramsListed, Allowlist: []string{"acme"}}
+		})
+		goodBody := `{"team_handle":"acme","title":"SQLi","vulnerability_information":"steps","impact":"high"}`
+		badBody := `{"team_handle":"other","title":"SQLi","vulnerability_information":"steps","impact":"high"}`
+
+		// Dry-run reports allow verdict without sending.
+		h.stdin = goodBody
+		r := h.run("reports", "create", "--file", "-", "--dry-run")
+		wantCode(t, r, ExitOK, "")
+		if d := r.data(); d["decision"] != "allow" || d["submission"] != true {
+			t.Errorf("dry run = %v", d)
+		}
+		if len(h.reqs()) != 0 {
+			t.Errorf("dry run sent %d requests", len(h.reqs()))
+		}
+
+		// Allowlisted program submits without prompting.
+		h.stdin = goodBody
+		r = h.run("reports", "create", "--file", "-")
+		wantCode(t, r, ExitOK, "")
+		if len(h.prompts) != 0 || len(h.slept) != 0 {
+			t.Errorf("allowed reports.create should not prompt: prompts=%d slept=%v", len(h.prompts), h.slept)
+		}
+
+		// Unlisted program is blocked before any POST.
+		h.reset()
+		h.stdin = badBody
+		r = h.run("reports", "create", "--file", "-")
+		wantCode(t, r, ExitPolicy, "program_not_allowed")
+		if len(h.reqs()) != 0 {
+			t.Errorf("unlisted reports.create sent %d requests", len(h.reqs()))
+		}
+
+		// Read-only mode still blocks allowed submissions.
+		h.configure(func(c *config.Config) {
+			c.Mode = config.ModeReadOnly
+			c.Tools["reports.create"] = tools.Allow
+		})
+		h.stdin = goodBody
+		r = h.run("reports", "create", "--file", "-")
+		wantCode(t, r, ExitPolicy, "read_only_mode")
+
+		// Hourly cap (10) still blocks allowed submissions.
+		h.configure(func(c *config.Config) {
+			c.Mode = config.ModeNormal
+			c.Tools["reports.create"] = tools.Allow
+		})
+		h.fillAudit("reports.create", tools.Submissions.HourlyCap())
+		h.reset()
+		h.stdin = goodBody
+		r = h.run("reports", "create", "--file", "-")
+		wantCode(t, r, ExitRateLimit, "rate_limited")
+		if len(h.reqs()) != 0 {
+			t.Errorf("capped reports.create sent %d requests", len(h.reqs()))
+		}
+
+		// Tampered config still fails closed (exit 7).
+		_ = os.WriteFile(filepath.Join(h.dir, "config.json"), []byte(`{"bad":true}`), 0o600)
+		h.stdin = goodBody
+		r = h.run("reports", "create", "--file", "-")
+		wantCode(t, r, ExitTampered, "config_tampered")
+	})
 }
 
 func TestProgramAllowlist(t *testing.T) {
