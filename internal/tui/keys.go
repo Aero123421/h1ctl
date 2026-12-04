@@ -214,17 +214,24 @@ func footerKey(g glyphSet, c keyCtx, h hint) string {
 	return bindings[h.key].short.in(g)
 }
 
-// footerLine renders the hints for c, dropping hints from the end until the
-// line fits w cells.
+// footerLine renders the hints for c as keycaps followed by their verbs.
+// When they do not fit w cells, the hints first move closer together, then
+// drop from the end.
 func footerLine(th theme, lang config.Language, c keyCtx, w int) string {
 	hs := footers[c]
+	gaps, verb := []string{"  ", " "}, th.secondary
+	if th.noColor {
+		gaps, verb = []string{"   ", "  ", " "}, th.muted
+	}
 	for n := len(hs); n > 0; n-- {
 		parts := make([]string, 0, n)
 		for _, h := range hs[:n] {
-			parts = append(parts, th.key.Render(footerKey(th.g, c, h))+" "+th.muted.Render(tr(lang, h.verb)))
+			parts = append(parts, th.keycap(footerKey(th.g, c, h))+" "+verb.Render(tr(lang, h.verb)))
 		}
-		if line := strings.Join(parts, "   "); width(line) <= w {
-			return line
+		for _, gap := range gaps {
+			if line := strings.Join(parts, gap); width(line) <= w {
+				return line
+			}
 		}
 	}
 	return ""
@@ -239,7 +246,7 @@ func helpLines(th theme, lang config.Language) []string {
 	}
 	out := make([]string, 0, len(bindings))
 	for _, b := range bindings {
-		out = append(out, padRight(b.help.In(string(lang)), actionW)+"  "+th.key.Render(b.label.in(th.g)))
+		out = append(out, th.plain.Render(padRight(b.help.In(string(lang)), actionW))+"  "+th.keycap(b.label.in(th.g)))
 	}
 	return out
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/Aero123421/h1ctl/internal/audit"
 	"github.com/Aero123421/h1ctl/internal/config"
@@ -105,6 +106,8 @@ type overlay interface {
 	// view returns the box title and content lines for an inner area of
 	// w x h cells.
 	view(m Model, th theme, w, h int) (string, []string)
+	// tone colors the card's border by what confirming the overlay does.
+	tone(m Model) tone
 	busy() bool
 }
 
@@ -120,8 +123,10 @@ type Model struct {
 	// after delivers msg after d; tests replace it so no real timer runs.
 	after func(time.Duration, tea.Msg) tea.Cmd
 
-	w, h     int
-	dark     bool
+	w, h int
+	dark bool
+	// profile is the color depth the terminal renders; noColor is NO_COLOR.
+	profile  colorprofile.Profile
 	noColor  bool
 	initLang config.Language
 
@@ -170,6 +175,7 @@ func New(opts Options) Model {
 		ctx:      context.Background(),
 		after:    func(d time.Duration, msg tea.Msg) tea.Cmd { return tea.Tick(d, func(time.Time) tea.Msg { return msg }) },
 		dark:     true,
+		profile:  colorprofile.TrueColor,
 		noColor:  getenv("NO_COLOR") != "",
 		initLang: localeLanguage(getenv),
 		acct:     accountState{loading: true},
@@ -249,6 +255,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.w, m.h = msg.Width, msg.Height
 	case tea.BackgroundColorMsg:
 		m.dark = msg.IsDark()
+	case tea.ColorProfileMsg:
+		m.profile = msg.Profile
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseWheelMsg, tea.MouseClickMsg:
 		cmd = m.handleInput(msg)
 	case tea.InterruptMsg:
@@ -350,7 +358,7 @@ func (m Model) lang() config.Language { return m.st.draft.Display.Language }
 
 func (m Model) theme() theme {
 	d := m.st.draft.Display
-	return newTheme(m.noColor, m.dark, asciiGlyphs(d.Borders, d.Language, m.getenv))
+	return newTheme(m.noColor, m.dark, asciiGlyphs(d.Borders, m.getenv), m.profile)
 }
 
 // size is the terminal size, assuming 80x24 until the first WindowSizeMsg.

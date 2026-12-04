@@ -259,6 +259,10 @@ func TestPastedInvisibleLettersShowEscaped(t *testing.T) {
 			h.press("enter")
 			h.send(pasteMsg(pasted))
 		}},
+		{"filter with no match", func(h *harness) {
+			h.press("/")
+			h.send(pasteMsg(pasted))
+		}},
 		{"proxy problem", func(h *harness) {
 			h.press("3")
 			h.selectSetting(setProxy)

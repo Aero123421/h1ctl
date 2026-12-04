@@ -1,40 +1,40 @@
-h1ctl  @alice  TAMPERED  mode: all tools blocked  2 unsaved
-TAMPERED: every tool is blocked (exit code 7) until you reset (r) or re-sign (s) the config.
-Reason: the config file's signature does not match; it was edited outside h1ctl config
-[1 Permissions]   2 Log    3 Settings 
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-> Mode               [normal]  read-only   stopped                 │ Mode
-  Programs           [all]  listed (1)    enter: edit  * changed   │ 
-                                                                   │ Global switch. normal: per-tool permissions apply.
-  PUBLIC READ                                                      │ read-only: every write tool is denied. stopped:
-  programs.list      [allow]  ask     deny                         │ kill switch, every tool is denied.
-  programs.get       [allow]  ask     deny                         │ 
-  scopes.list        [allow]  ask     deny                         │ Moving right is stricter and saves with enter;
-  scopes.exclusions  [allow]  ask     deny                         │ moving left needs y.
-  weaknesses.list    [allow]  ask     deny                         │ 
-  hacktivity.search  [allow]  ask     deny                         │ Saved       normal
-                                                                   │ Staged      normal
-  PRIVATE READ                                                     │ 
-  reports.list        allow  [ask]    deny                         │ 
-  reports.get         allow  [ask]    deny                         │ 
-  intents.list        allow  [ask]    deny                         │ 
-  intents.get         allow  [ask]    deny                         │ 
-  payments.balance    allow  [ask]    deny                         │ 
-  payments.earnings   allow  [ask]    deny                         │ 
-  payments.payouts    allow  [ask]    deny                         │ 
-                                                                   │ 
-  DRAFTS                                                           │ 
-  intents.create      allow  [ask]    deny                         │ 
-  intents.update      allow  [ask]    deny                         │ 
-  intents.attach      allow  [ask]    deny                         │ 
-                                                                   │ 
-  DESTRUCTIVE                                                      │ 
-  intents.delete     [allow]  ask     deny     * changed           │ 
-  intents.detach      allow   ask    [deny]                        │ 
-                                                                   │ 
-  HUMAN ONLY                                                       │ 
-  intents.submit      -      [ask]    deny   human-only            │ 
-  reports.create      -      [ask]    deny   human-only            │ 
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-↑↓ move   ←→ change   r reset   s re-sign   u undo   ? help
+  h1ctl    1 Permissions   2 Log   3 Settings                @alice   TAMPERED   mode:  all tools blocked    2 unsaved  
 
+ ▎ TAMPERED: every tool is blocked (exit code 7) until you reset (r) or re-sign (s) the config.                        
+ ▎ Reason: the config file's signature does not match; it was edited outside h1ctl config                              
+
+ ▎ Mode                normal   read-only   stopped                  ╭────────────────────────────────────────────────╮
+   Programs            all   listed (1)   enter: edit  * changed     │                                                │
+                                                                     │  Mode                                          │
+   PUBLIC READ ────────────────────────────────────────────────────  │                                                │
+   programs.list       allow   ask     deny                          │  Global switch. normal: per-tool permissions   │
+   programs.get        allow   ask     deny                          │  apply. read-only: every write tool is         │
+   scopes.list         allow   ask     deny                          │  denied. stopped: kill switch, every tool is   │
+   scopes.exclusions   allow   ask     deny                          │  denied.                                       │
+   weaknesses.list     allow   ask     deny                          │                                                │
+   hacktivity.search   allow   ask     deny                          │  Saved        normal                           │
+                                                                     │  Staged       normal                           │
+   PRIVATE READ ───────────────────────────────────────────────────  │  ────────────────────────────────────────────  │
+   reports.list        allow   ask     deny                          │                                                │
+   reports.get         allow   ask     deny                          │  ▎ Moving right is stricter and saves with     │
+   intents.list        allow   ask     deny                          │  ▎ enter; moving left needs y.                 │
+   intents.get         allow   ask     deny                          │                                                │
+   payments.balance    allow   ask     deny                          │                                                │
+   payments.earnings   allow   ask     deny                          │                                                │
+   payments.payouts    allow   ask     deny                          │                                                │
+                                                                     │                                                │
+   DRAFTS ─────────────────────────────────────────────────────────  │                                                │
+   intents.create      allow   ask     deny                          │                                                │
+   intents.update      allow   ask     deny                          │                                                │
+   intents.attach      allow   ask     deny                          │                                                │
+                                                                     │                                                │
+   DESTRUCTIVE ────────────────────────────────────────────────────  │                                                │
+   intents.delete      allow   ask     deny     * changed            │                                                │
+   intents.detach      allow   ask     deny                          │                                                │
+                                                                     │                                                │
+   HUMAN ONLY ─────────────────────────────────────────────────────  │                                                │
+   intents.submit      -       ask     deny   human-only             │                                                │
+   reports.create      -       ask     deny   human-only             │                                                │
+                                                                     ╰────────────────────────────────────────────────╯
+
+  ↑↓  move   ←→  change   r  reset   s  re-sign   u  undo   ?  help

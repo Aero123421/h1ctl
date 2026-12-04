@@ -120,97 +120,196 @@ func (w *wizard) saved(m *Model, msg saveMsg) tea.Cmd {
 	return nil
 }
 
-// wizardChrome is the step header (2 lines) and footer (3 lines).
-const wizardChrome = 5
+// Wizard geometry: the header (bar, stepper and hairline) and the footer
+// around the step body. On wide terminals a step sits in a centered card,
+// which costs a blank line above it, its border and its padding.
+const (
+	wizardChrome   = 3 + footerLines
+	wizardCardW    = 84
+	wizardCardRows = 1 + 2 + 2
+	// minSnippetRows is the smallest snippet window worth a card or blank
+	// lines around the code block.
+	minSnippetRows = 8
+)
+
+// wizardCard is the centered card a step sits in on wide terminals.
+func wizardCard(cols int) box { return box{w: min(cols-2*margin, wizardCardW), padX: 2, padY: 1} }
+
+// frame places the current step: in a centered card on wide terminals when
+// the card leaves the step every line it needs (for the scrolling snippet,
+// a useful window), across the whole body otherwise.
+func (w *wizard) frame(m Model, th theme) (bw, bh int, card bool) {
+	cols, rows := m.size()
+	if cols >= wideWidth {
+		cw, ch := wizardCard(cols).textW(), rows-wizardChrome-wizardCardRows
+		var fits bool
+		if w.step == wizDone {
+			fits, _ = doneLayout(th, m.lang(), cw, ch)
+		} else {
+			fits = len(w.body(m, th, cw, ch)) <= ch
+		}
+		if fits {
+			return cw, ch, true
+		}
+	}
+	return cols - 2*margin, max(1, rows-wizardChrome), false
+}
+
+// body renders the current step for a text area of bw x bh cells.
+func (w *wizard) body(m Model, th theme, bw, bh int) []string {
+	switch w.step {
+	case wizPreset:
+		return w.presetBody(m, th, bw)
+	case wizDone:
+		return w.doneBody(m, th, bw, bh)
+	}
+	return w.loginBody(m, th, bw)
+}
 
 func (w *wizard) view(m Model, th theme, cols, rows int) []string {
 	lang := m.lang()
-	steps := make([]string, len(wizardTitles))
-	for i, id := range wizardTitles {
-		if wizardStep(i) == w.step {
-			steps[i] = th.tabOn.Render("[" + tr(lang, id) + "]")
-		} else {
-			steps[i] = th.tabOff.Render(" " + tr(lang, id) + " ")
+	bw, bh, card := w.frame(m, th)
+	out := []string{
+		th.fill(" "+th.badge(tr(lang, mAppName))+" "+th.secondary.Render(tr(lang, mWizTitle)), th.p.elevated, cols),
+		indent(w.stepper(th, lang)),
+		indent(th.rule(cols - 2*margin)),
+	}
+	body := w.body(m, th, bw, bh)
+	body = body[:min(len(body), bh)]
+	if card {
+		frame := wizardCard(cols)
+		frame.edge = th.p.border
+		boxed := th.card(body, frame)
+		left := strings.Repeat(" ", max(0, (cols-frame.w)/2))
+		body = []string{""}
+		for _, l := range boxed {
+			body = append(body, left+l)
+		}
+	} else {
+		for i := range body {
+			body[i] = indent(body[i])
 		}
 	}
-	out := []string{clip(th.accent.Render(tr(lang, mWizTitle))+"   "+strings.Join(steps, tabGap), cols), th.rule(cols)}
-	var body []string
-	switch w.step {
-	case wizLogin:
-		body = w.loginBody(m, th, cols)
-	case wizPreset:
-		body = w.presetBody(m, th, cols)
-	case wizDone:
-		body = w.doneBody(m, th)
-	}
 	out = append(out, padLines(body, rows-wizardChrome)...)
-	return append(out, th.rule(cols), footerLine(th, lang, w.context(m), cols), m.statusLine(th, cols))
+	return append(out, m.statusLine(th, cols), indent(footerLine(th, lang, w.context(m), cols-2*margin)))
 }
 
-func (w *wizard) loginBody(m Model, th theme, cols int) []string {
+// stepper shows the three steps: done ones tinted, the current one as a
+// pill (bracketed without color), the rest muted.
+func (w *wizard) stepper(th theme, lang config.Language) string {
+	parts := make([]string, len(wizardTitles))
+	for i, id := range wizardTitles {
+		label := tr(lang, id)
+		switch step := wizardStep(i); {
+		case step == w.step:
+			parts[i] = th.pill(toneInfo, label)
+		case step < w.step:
+			parts[i] = th.chip(toneOK, label)
+		default:
+			parts[i] = th.muted.Render(" " + label + " ")
+		}
+	}
+	return strings.Join(parts, th.edge().Render(" "+strings.Repeat(th.g.rule, 2)+" "))
+}
+
+func (w *wizard) loginBody(m Model, th theme, bw int) []string {
 	lang := m.lang()
-	body := append(wrap(tr(lang, mWizWelcome), cols), "")
+	body := append(wrapStyled(th.plain, tr(lang, mWizWelcome), bw, 3), "")
 	if a := m.acct.acct; a.LoggedIn {
 		src := tr(lang, mSourceKeychain)
 		if a.Source == config.SourceEnv {
 			src = tr(lang, mSourceEnv)
 		}
-		body = append(body, wrapStyled(th.ok, trf(lang, mWizLoggedInFmt, disp(a.Username), src), cols, 2)...)
+		body = append(body, th.callout(toneOK, wrapStyled(th.ok, trf(lang, mWizLoggedInFmt, disp(a.Username), src), bw-2, 2), bw)...)
 		body = append(body, "")
 	}
-	return append(body, w.form.lines(m, th, cols)...)
+	return append(body, w.form.lines(m, th, bw)...)
 }
 
-func (w *wizard) presetBody(m Model, th theme, cols int) []string {
+func (w *wizard) presetBody(m Model, th theme, bw int) []string {
 	lang := m.lang()
-	body := append(wrap(tr(lang, mWizPresetIntro), cols), "")
-	body = append(body, presetLines(th, lang, w.preset, cols)...)
+	body := append(wrapStyled(th.plain, tr(lang, mWizPresetIntro), bw, 3), "")
+	body = append(body, presetLines(th, lang, w.preset, bw)...)
+	note := func(s string) []string {
+		return append([]string{""}, th.callout(toneDanger, wrapStyled(th.danger, s, bw-2, 3), bw)...)
+	}
 	switch {
 	case w.saving:
-		body = append(body, "", th.accent.Render(th.spinnerFrame(m.frame)+" "+tr(lang, mSaving)))
+		body = append(body, "", th.accent.Render(th.spinnerFrame(m.frame))+" "+th.secondary.Render(tr(lang, mSaving)))
 	case errors.Is(w.err, config.ErrConflict):
-		body = append(body, "")
-		body = append(body, wrapStyled(th.danger, tr(lang, mSaveConflict), cols, 3)...)
+		body = append(body, note(tr(lang, mSaveConflict))...)
 	case w.err != nil:
-		body = append(body, "")
-		body = append(body, wrapStyled(th.danger, trf(lang, mSaveFailedFmt, disp(w.err.Error())), cols, 3)...)
+		body = append(body, note(trf(lang, mSaveFailedFmt, disp(w.err.Error())))...)
 	}
 	return body
 }
 
-// doneHead is the text above the snippet on the last step.
-func doneHead(th theme, lang config.Language, cols int) []string {
-	head := []string{th.ok.Render(clip(tr(lang, mWizDone), cols)), ""}
-	return append(head, wrap(tr(lang, mWizSnippetIntro), cols)...)
+// doneHead is the text above the snippet on the last step; roomy adds
+// blank lines around the introduction.
+func doneHead(th theme, lang config.Language, bw int, roomy bool) []string {
+	head := th.callout(toneOK, []string{th.ok.Bold(true).Render(clip(tr(lang, mWizDone), bw-2))}, bw)
+	intro := wrapStyled(th.plain, tr(lang, mWizSnippetIntro), bw, 2)
+	if !roomy {
+		return append(head, intro...)
+	}
+	return append(append(append(head, ""), intro...), "")
 }
 
-// snippet returns the wrapped agent instructions and how many of their
-// lines fit on the last step.
-func (w *wizard) snippet(m Model, th theme) ([]string, int) {
-	cols, rows := m.size()
-	lang := m.lang()
+// doneLayout fits the last step into bh lines: with blank lines and a
+// padded code block while the snippet keeps a useful window, packed tight
+// otherwise. h is the snippet's scroll window, range indicator included.
+func doneLayout(th theme, lang config.Language, bw, bh int) (roomy bool, h int) {
+	// Roomy: the block's two padding lines, then a blank line and the hint.
+	if h := bh - len(doneHead(th, lang, bw, true)) - 4; h >= minSnippetRows {
+		return true, h
+	}
+	// Tight: the hint right under the block.
+	return false, max(2, bh-len(doneHead(th, lang, bw, false))-1)
+}
+
+// snippetLines is the agent instructions wrapped for the code block.
+func snippetLines(lang config.Language, bw int) []string {
 	var lines []string
 	for _, l := range strings.Split(strings.TrimRight(guide.Snippet(string(lang)), "\n"), "\n") {
 		if l == "" {
 			lines = append(lines, "")
 			continue
 		}
-		lines = append(lines, wrap(l, cols-4)...)
+		lines = append(lines, wrap(l, bw-4)...)
 	}
-	h := rows - wizardChrome - len(doneHead(th, lang, cols)) - 2
-	return lines, max(1, h)
+	return lines
 }
 
-func (w *wizard) doneBody(m Model, th theme) []string {
-	cols, _ := m.size()
+// snippet returns the wrapped agent instructions and their scroll window
+// on the last step, as View lays it out.
+func (w *wizard) snippet(m Model, th theme) ([]string, int) {
+	bw, bh, _ := w.frame(m, th)
+	_, h := doneLayout(th, m.lang(), bw, bh)
+	return snippetLines(m.lang(), bw), h
+}
+
+// doneBody shows the agent instructions in a code block on a quiet surface
+// behind a stripe, scrolled to the user's position.
+func (w *wizard) doneBody(m Model, th theme, bw, bh int) []string {
 	lang := m.lang()
-	body := doneHead(th, lang, cols)
-	lines, h := w.snippet(m, th)
-	bar := th.muted.Render(th.g.border.Left) + " "
-	for _, l := range lines {
-		body = append(body, "  "+bar+l)
+	roomy, h := doneLayout(th, lang, bw, bh)
+	lines := snippetLines(lang, bw)
+	shown, _ := scrolled(th, lang, lines, w.scroll, h)
+	var more []string
+	if len(lines) > h {
+		shown, more = shown[:len(shown)-1], shown[len(shown)-1:]
 	}
-	shown, _ := scrolled(th, lang, body[len(body)-len(lines):], w.scroll, h)
-	body = append(body[:len(body)-len(lines)], shown...)
-	return append(body, "", th.muted.Render(clip(tr(lang, mWizCopyHint), cols)))
+	var block []string
+	for _, l := range shown {
+		block = append(block, " "+th.plain.Render(l))
+	}
+	if roomy {
+		block = append(append([]string{""}, block...), "")
+	}
+	body := append(doneHead(th, lang, bw, roomy), th.aside(toneNeutral, block, bw)...)
+	body = append(body, more...)
+	if roomy {
+		body = append(body, "")
+	}
+	return append(body, th.muted.Render(clip(tr(lang, mWizCopyHint), bw)))
 }

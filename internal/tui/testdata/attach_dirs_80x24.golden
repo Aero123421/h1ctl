@@ -1,24 +1,24 @@
-h1ctl  @alice  signed  mode: normal
- 1 Permissions    2 Log   [3 Settings]
-────────────────────────────────────────────────────────────────────────────────
-                                                                                
-                                                                                
-                                                                                
-   ╭────────────────────────────────────────────────────────────────────────╮   
-   │ Attachment directories (1)                                             │   
-   │                                                                        │   
-   │ Add directory: ./poc_                                                  │   
-   │                                                                        │   
-   │ > + add ./poc                                                          │   
-   │   [x] ./evidence                                                       │   
-   │                                                                        │   
-   │ Relative paths resolve against the directory h1ctl runs in, so         │   
-   │ ./evidence means a folder next to your work.                           │   
-   ╰────────────────────────────────────────────────────────────────────────╯   
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-────────────────────────────────────────────────────────────────────────────────
-↑↓ move   enter add/remove   esc close
+  h1ctl                                        @alice   signed   mode:  normal  
+  1 Permissions   2 Log   3 Settings 
+ ──────────────────────────────────────────────────────────────────────────────
+                                                                               
+                                                                               
+                                                                               
+  ╭──────────────────────────────────────────────────────────────────────────╮ 
+  │                                                                          │ 
+  │  Attachment directories (1)                                              │ 
+  │                                                                          │ 
+  │  ▎ Add directory: ./poc_                                                 │ 
+  │                                                                          │ 
+  │  ▎ + add ./poc                                                           │ 
+  │    [x] ./evidence                                                        │ 
+  │                                                                          │ 
+  │  Relative paths resolve against the directory h1ctl runs in, so          │ 
+  │  ./evidence means a folder next to your work.                            │ 
+  │                                                                          │ 
+  ╰──────────────────────────────────────────────────────────────────────────╯ 
+                                                                               
+                                                                               
+                                                                               
 
+  ↑↓  move   enter  add/remove   esc  close

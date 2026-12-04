@@ -1,24 +1,24 @@
-h1ctl セットアップ   [1/3 ログイン]   2/3 プリセット選択    3/3 完了 
---------------------------------------------------------------------------------
-ようこそ。h1ctl は AI エージェントによる HackerOne Hacker API の利用を、あなたが
-決めた権限の範囲に制限します。
+  h1ctl  セットアップ                                                           
+  1 ログイン  ──  2 プリセット選択  ──  3 完了 
+ ──────────────────────────────────────────────────────────────────────────────
+ ようこそ。h1ctl は AI エージェントによる HackerOne Hacker API の利用を、あなた
+ が決めた権限の範囲に制限します。
+ 
+ ユーザー名 (API トークン識別子)
+ ▎ alice_h1                                                                    
+ 
+ API トークン
+ ▎ ****************WXYZ_                                                       
+ 
+ Hacker API トークンは hackerone.com/settings/api_token/edit で作成します
+ 
+ ▎ HackerOne がこの認証情報を拒否しました (401)。                              
+ ▎ - ユーザー名はメールアドレスではなく API トークン識別子です。               
+ ▎ - Hacker API トークンは hackerone.com/settings/api_token/edit で作成します。
+ ▎ - 組織用 (Customer API) のトークンは Hacker API では使えません。            
 
-ユーザー名 (API トークン識別子)
-  alice_h1
-API トークン
-> ****************WXYZ_
-
-Hacker API トークンは hackerone.com/settings/api_token/edit で作成します
-
-HackerOne がこの認証情報を拒否しました (401)。
-- ユーザー名はメールアドレスではなく API トークン識別子です。
-- Hacker API トークンは hackerone.com/settings/api_token/edit で作成します。
-- 組織用 (Customer API) のトークンは Hacker API では使えません。
 
 
 
 
-
---------------------------------------------------------------------------------
-tab 次の欄   enter 続行   esc 終了
-
+  tab  次の欄   enter  続行   esc  終了

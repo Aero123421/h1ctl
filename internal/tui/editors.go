@@ -59,6 +59,7 @@ type editorRow struct {
 
 func (o *listEditor) busy() bool           { return false }
 func (o *listEditor) context(Model) keyCtx { return ctxListEditor }
+func (o *listEditor) tone(Model) tone      { return toneInfo }
 
 func (o *listEditor) rows(m Model, th theme) ([]editorRow, string) {
 	raw := o.input.String()
@@ -123,7 +124,7 @@ func (o *listEditor) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 
 func (o *listEditor) paste(m *Model, s string) {
 	o.input.insert(s)
-	o.cursor = 0
+	o.cursor, o.scroll = 0, 0
 }
 
 func (o *listEditor) toggle(m *Model, th theme) {
@@ -152,7 +153,7 @@ func (o *listEditor) toggle(m *Model, th theme) {
 func (o *listEditor) chrome(m Model, th theme, w int) (head, foot []string) {
 	lang := m.lang()
 	label := tr(lang, o.spec.input)
-	head = []string{label + " " + o.input.render(th, true, max(1, w-width(label)-1)), ""}
+	head = []string{inputBar(th, true, th.secondary.Render(label)+" "+o.input.render(th, true, max(1, w-width(label)-3)), w), ""}
 	_, status := o.rows(m, th)
 	if status != "" {
 		foot = append(foot, status)
@@ -189,23 +190,27 @@ func (o *listEditor) view(m Model, th theme, w, h int) (string, []string) {
 }
 
 func (o *listEditor) rowLine(th theme, lang config.Language, r editorRow, selected bool, w int) string {
-	var segs []seg
+	parts := []string{th.marker(selected)}
 	switch {
 	case r.problem != "":
-		segs = []seg{{marker(selected) + "+ " + disp(r.problem), th.danger.Render}}
+		parts = append(parts, th.danger.Render("+ "+disp(r.problem)))
 	case r.add:
-		segs = []seg{{marker(selected) + "+ " + trf(lang, mAllowAddFmt, disp(r.value)), th.accent.Render}}
+		parts = append(parts, th.accent.Render("+ "+trf(lang, mAllowAddFmt, disp(r.value))))
 	default:
-		box, style := "[ ] ", th.muted.Render
+		box, style := "[ ] ", th.muted
 		if r.member {
-			box, style = "[x] ", th.ok.Render
+			box, style = "[x] ", th.ok.Bold(true)
 		}
-		segs = []seg{{marker(selected), th.plain.Render}, {box, style}, {disp(r.value), th.plain.Render}}
+		value := th.plain
+		if selected {
+			value = th.title
+		}
+		parts = append(parts, style.Render(box), value.Render(disp(r.value)))
 		if r.note != "" {
-			segs = append(segs, seg{"  " + disp(r.note), th.muted.Render})
+			parts = append(parts, "  "+th.muted.Render(disp(r.note)))
 		}
 	}
-	return rowLine(th, segs, selected, w)
+	return rowLine(th, parts, selected, w)
 }
 
 var allowlistSpec = listSpec{
@@ -314,6 +319,7 @@ func (m *Model) openProxy() tea.Cmd {
 
 func (o *proxyOverlay) busy() bool           { return false }
 func (o *proxyOverlay) context(Model) keyCtx { return ctxProxy }
+func (o *proxyOverlay) tone(Model) tone      { return toneInfo }
 
 func (o *proxyOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	switch {
@@ -345,9 +351,10 @@ func (o *proxyOverlay) paste(_ *Model, s string) {
 func (o *proxyOverlay) view(m Model, th theme, w, _ int) (string, []string) {
 	lang := m.lang()
 	label := tr(lang, mProxyInput)
-	lines := []string{label + " " + o.input.render(th, true, max(1, w-width(label)-1))}
+	lines := []string{inputBar(th, true, th.secondary.Render(label)+" "+o.input.render(th, true, max(1, w-width(label)-3)), w)}
 	if o.problem != "" {
-		lines = append(lines, wrapStyled(th.danger, disp(o.problem), w, 2)...)
+		lines = append(lines, "")
+		lines = append(lines, th.callout(toneDanger, wrapStyled(th.danger, disp(o.problem), w-2, 2), w)...)
 	}
 	lines = append(lines, "")
 	for _, id := range []msgID{mProxyOnly, mProxyEmpty, mProxyFormats} {

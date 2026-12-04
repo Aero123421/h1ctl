@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
@@ -14,7 +15,7 @@ import (
 func TestKeybindingDocsComeFromOneTable(t *testing.T) {
 	for _, lang := range config.Languages() {
 		md := KeybindingsMarkdown(string(lang))
-		help := ansi.Strip(strings.Join(helpLines(newTheme(true, true, false), lang), "\n"))
+		help := ansi.Strip(strings.Join(helpLines(newTheme(true, true, false, colorprofile.TrueColor), lang), "\n"))
 		for _, b := range bindings {
 			action := b.help.In(string(lang))
 			if !strings.Contains(md, "| "+action+" |") {
@@ -60,7 +61,7 @@ func TestFooterHints(t *testing.T) {
 		}
 		for _, lang := range config.Languages() {
 			for _, ascii := range []bool{false, true} {
-				th := newTheme(true, true, ascii)
+				th := newTheme(true, true, ascii, colorprofile.TrueColor)
 				line := ansi.Strip(footerLine(th, lang, c, 80))
 				for _, h := range hs {
 					want := footerKey(th.g, c, h) + " " + tr(lang, h.verb)
@@ -96,7 +97,7 @@ func TestTypingFootersOfferOnlyArrowsToMove(t *testing.T) {
 					arrows = "up/down"
 				}
 				want := arrows + " " + tr(lang, vMove)
-				line := ansi.Strip(footerLine(newTheme(true, true, ascii), lang, c, 80))
+				line := ansi.Strip(footerLine(newTheme(true, true, ascii, colorprofile.TrueColor), lang, c, 80))
 				if !strings.HasPrefix(line, want) || strings.Contains(line, "j/k") {
 					t.Errorf("context %d (%s, ascii %v) footer %q, want it to start with %q and offer no j/k", c, lang, ascii, line, want)
 				}

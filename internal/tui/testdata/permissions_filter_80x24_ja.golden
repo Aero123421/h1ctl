@@ -1,24 +1,24 @@
-h1ctl  @alice  署名済み  モード: normal
-[1 権限]   2 ログ    3 設定 
---------------------------------------------------------------------------------
-/ 絞り込み: intents_
-  非公開情報の読み取り
-> intents.list        allow  [ask]    deny                                      
-  intents.get         allow  [ask]    deny   
-
-  下書き
-  intents.create      allow  [ask]    deny   
-  intents.update      allow  [ask]    deny   
-  intents.attach      allow  [ask]    deny   
-
-  破壊的操作
-  intents.delete      allow   ask    [deny]  
-  intents.detach      allow   ask    [deny]  
-
-  人間のみ
---------------------------------------------------------------------------------
-下書き中のレポートインテントを一覧表示します。
-リスク: 下書きのレポートインテントを一覧表示します。未修正の脆弱性が含まれる...
---------------------------------------------------------------------------------
-up/down 移動   enter 絞り込みを確定   esc 解除
-1-14 行 / 全 15 行
+  h1ctl                                    @alice   署名済み   モード:  normal  
+  1 権限   2 ログ   3 設定 
+ ──────────────────────────────────────────────────────────────────────────────
+ ▎ / 絞り込み: intents_                                                        
+   非公開情報の読み取り ───────────────────────────────────────────────────────
+ ▎ intents.list        allow   ask     deny                                    
+   intents.get         allow   ask     deny   
+ 
+   下書き ─────────────────────────────────────────────────────────────────────
+   intents.create      allow   ask     deny   
+   intents.update      allow   ask     deny   
+   intents.attach      allow   ask     deny   
+ 
+   破壊的操作 ─────────────────────────────────────────────────────────────────
+   intents.delete      allow   ask     deny   
+   intents.detach      allow   ask     deny   
+ 
+   人間のみ ───────────────────────────────────────────────────────────────────
+ 
+ ▎ 下書き中のレポートインテントを一覧表示します。                              
+ ▎ リスク  下書きのレポートインテントを一覧表示します。未修正の脆弱性が含まれる
+ ▎         場合があります。                                                    
+                                                             1-14 行 / 全 15 行
+  ↑↓  移動   enter  絞り込みを確定   esc  解除

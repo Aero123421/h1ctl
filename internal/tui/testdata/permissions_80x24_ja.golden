@@ -1,24 +1,24 @@
-h1ctl  @alice  署名済み  モード: normal
-[1 権限]   2 ログ    3 設定 
---------------------------------------------------------------------------------
-> モード             [normal]  read-only   stopped                              
-  プログラム         [all]  listed (1)    enter: 編集
-
-  公開情報の読み取り
-  programs.list      [allow]  ask     deny   
-  programs.get       [allow]  ask     deny   
-  scopes.list        [allow]  ask     deny   
-  scopes.exclusions  [allow]  ask     deny   
-  weaknesses.list    [allow]  ask     deny   
-  hacktivity.search  [allow]  ask     deny   
-
-  非公開情報の読み取り
-  reports.list        allow  [ask]    deny   
-  reports.get         allow  [ask]    deny   
-  intents.list        allow  [ask]    deny   
---------------------------------------------------------------------------------
-全体の切り替え。normal: ツールごとの権限に従う。read-only: 書き込み系ツールをす
-べて拒否。stopped: 緊急停止、すべてのツールを拒否。
---------------------------------------------------------------------------------
-j/k 移動   h/l 変更   / 絞り込み   p プリセット   s 保存   ? ヘルプ
-1-15 行 / 全 32 行
+  h1ctl                                    @alice   署名済み   モード:  normal  
+  1 権限   2 ログ   3 設定 
+ ──────────────────────────────────────────────────────────────────────────────
+ ▎ モード              normal   read-only   stopped                            
+   プログラム          all   listed (1)   enter: 編集
+ 
+   公開情報の読み取り ─────────────────────────────────────────────────────────
+   programs.list       allow   ask     deny   
+   programs.get        allow   ask     deny   
+   scopes.list         allow   ask     deny   
+   scopes.exclusions   allow   ask     deny   
+   weaknesses.list     allow   ask     deny   
+   hacktivity.search   allow   ask     deny   
+ 
+   非公開情報の読み取り ───────────────────────────────────────────────────────
+   reports.list        allow   ask     deny   
+   reports.get         allow   ask     deny   
+   intents.list        allow   ask     deny   
+ 
+ ▎ 全体の切り替え。normal: ツールごとの権限に従う。read-only: 書き込み系ツール 
+ ▎ をすべて拒否。stopped: 緊急停止、すべてのツールを拒否。                     
+ ▎ 右へ動かすと厳しくなり enter で保存できます。左へ動かす変更は y が必要です。
+                                                             1-15 行 / 全 32 行
+  ↑↓  移動   ←→  変更   /  絞り込み   p  プリセット   s  保存   ?  ヘルプ

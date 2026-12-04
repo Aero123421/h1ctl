@@ -76,7 +76,6 @@ const (
 	mDetailAllowlistFmt
 	mAllowlistEmpty
 	mDetCategory
-	mDetRequest
 	mDetDefault
 	mDetHourly
 	mCallsPerHourFmt
@@ -86,8 +85,9 @@ const (
 	mRowsFmt
 
 	// Log tab.
-	mLogTitleAll
-	mLogTitleBlocked
+	mLogTitle
+	mLogAll
+	mLogBlocked
 	mChainOKFmt
 	mChainBrokenFmt
 	mChainErrFmt
@@ -309,7 +309,6 @@ var messages = map[msgID]tools.Text{
 	mDetailAllowlistFmt: {EN: "Allowlist: %s. Press enter to edit it.", JA: "許可リスト: %s。enter で編集します。"},
 	mAllowlistEmpty:     {EN: "(empty)", JA: "(空)"},
 	mDetCategory:        {EN: "Category", JA: "分類"},
-	mDetRequest:         {EN: "Request", JA: "リクエスト"},
 	mDetDefault:         {EN: "Default", JA: "既定値"},
 	mDetHourly:          {EN: "Hourly cap", JA: "時間あたり上限"},
 	mCallsPerHourFmt:    {EN: "%d calls", JA: "%d 回"},
@@ -318,8 +317,9 @@ var messages = map[msgID]tools.Text{
 	mDetRisk:            {EN: "Risk", JA: "リスク"},
 	mRowsFmt:            {EN: "rows %d-%d of %d", JA: "%d-%d 行 / 全 %d 行"},
 
-	mLogTitleAll:     {EN: "Audit log: all entries", JA: "監査ログ: すべて"},
-	mLogTitleBlocked: {EN: "Audit log: blocked only", JA: "監査ログ: ブロックのみ"},
+	mLogTitle:        {EN: "Audit log", JA: "監査ログ"},
+	mLogAll:          {EN: "all entries", JA: "すべて"},
+	mLogBlocked:      {EN: "blocked only", JA: "ブロックのみ"},
 	mChainOKFmt:      {EN: "chain verified (%d entries)", JA: "チェーン検証済み (%d 件)"},
 	mChainBrokenFmt:  {EN: "chain BROKEN at line %d: %s", JA: "チェーン破損 (%d 行目): %s"},
 	mChainErrFmt:     {EN: "chain not checked: %s", JA: "チェーンを検証できません: %s"},
@@ -365,7 +365,7 @@ var messages = map[msgID]tools.Text{
 	mHelpSanitization: {EN: "strict also escapes every other invisible or format-affecting character in third-party text. standard is looser.", JA: "strict は第三者のテキストに含まれるその他の不可視文字や書式文字もすべてエスケープします。standard はより緩い設定です。"},
 	mHelpFieldLen:     {EN: "Longer fields are truncated to this many characters. A larger limit lets more untrusted text reach agents (looser).", JA: "これより長いフィールドは切り詰めます。上限を大きくすると、信頼できないテキストがより多くエージェントに届きます (緩くなる)。"},
 	mHelpLanguage:     {EN: "Language of this screen. Applies now as a preview; saved with s.", JA: "この画面の言語です。すぐにプレビューされ、s で保存します。"},
-	mHelpBorders:      {EN: "auto uses ASCII for Japanese, CJK or non-UTF-8 locales and basic terminals, box drawing otherwise.", JA: "auto は日本語表示、CJK や UTF-8 以外のロケール、簡易ターミナルでは ASCII、それ以外では罫線文字を使います。"},
+	mHelpBorders:      {EN: "auto draws box lines on any UTF-8 terminal and ASCII on non-UTF-8 locales, basic terminals or when RUNEWIDTH_EASTASIAN=1.", JA: "auto は UTF-8 のターミナルでは罫線文字を、UTF-8 以外のロケール、簡易ターミナル、RUNEWIDTH_EASTASIAN=1 のときは ASCII を使います。"},
 	mHelpMouse:        {EN: "on: the wheel moves the selection and clicks select rows and screens.", JA: "on: ホイールで選択を移動し、クリックで行や画面を選びます。"},
 	mTesting:          {EN: "testing...", JA: "テスト中..."},
 	mConnOKFmt:        {EN: "ok at %s", JA: "%s に成功"},
@@ -382,7 +382,7 @@ var messages = map[msgID]tools.Text{
 
 	mHelpTitle:           {EN: "Keys", JA: "キー操作"},
 	mPresetsTitle:        {EN: "Presets", JA: "プリセット"},
-	mRecommended:         {EN: "(recommended)", JA: "(推奨)"},
+	mRecommended:         {EN: "recommended", JA: "推奨"},
 	mPresetsNote:         {EN: "A preset sets tool permissions only. Nothing is saved until you press s.", JA: "プリセットはツールの権限だけを変更します。s を押すまで保存されません。"},
 	mPresetStagedFmt:     {EN: "Staged preset %s. Review and save with s.", JA: "プリセット %s を反映しました。s で確認して保存します。"},
 	mReviewTitleFmt:      {EN: "Review %d changes", JA: "変更の確認 (%d 件)"},
@@ -436,10 +436,10 @@ var messages = map[msgID]tools.Text{
 	mProxyEmpty:          {EN: "Leave it empty for a direct connection.", JA: "空にすると直接接続します。"},
 	mProxyFormats:        {EN: "Formats: http://host:port, https://host:port or socks5://host:port", JA: "形式: http://host:port、https://host:port、socks5://host:port"},
 
-	mWizTitle:        {EN: "h1ctl setup", JA: "h1ctl セットアップ"},
-	mWizStep1:        {EN: "1/3 Login", JA: "1/3 ログイン"},
-	mWizStep2:        {EN: "2/3 Choose preset", JA: "2/3 プリセット選択"},
-	mWizStep3:        {EN: "3/3 Done", JA: "3/3 完了"},
+	mWizTitle:        {EN: "setup", JA: "セットアップ"},
+	mWizStep1:        {EN: "1 Login", JA: "1 ログイン"},
+	mWizStep2:        {EN: "2 Choose preset", JA: "2 プリセット選択"},
+	mWizStep3:        {EN: "3 Done", JA: "3 完了"},
 	mWizWelcome:      {EN: "Welcome. h1ctl lets AI agents use the HackerOne Hacker API only within the permissions you set.", JA: "ようこそ。h1ctl は AI エージェントによる HackerOne Hacker API の利用を、あなたが決めた権限の範囲に制限します。"},
 	mWizLoggedInFmt:  {EN: "Logged in as @%s (%s). Press enter to continue, or type new credentials to replace them.", JA: "@%s (%s) としてログイン済みです。enter で続行するか、新しい認証情報を入力して置き換えます。"},
 	mWizPresetIntro:  {EN: "Choose what AI agents may do. You can change every tool later with h1ctl config.", JA: "AI エージェントに許可する範囲を選んでください。各ツールは後で h1ctl config から変更できます。"},

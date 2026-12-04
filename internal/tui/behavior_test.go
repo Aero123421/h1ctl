@@ -1,12 +1,15 @@
 package tui
 
 import (
+	"fmt"
 	"image/color"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Aero123421/h1ctl/internal/config"
@@ -135,7 +138,7 @@ func TestSaveWithoutChangesOnlyToasts(t *testing.T) {
 }
 
 func TestUndoNamesTheChange(t *testing.T) {
-	h := newTestHarness(t)
+	h := newHarness(t, newFakeBackend(t), noColorEnv(), 80, 24)
 	h.press("right", "right") // normal -> read-only -> stopped
 	h.press("u")
 	h.contains("Undone: mode read-only->stopped", "[read-only]")
@@ -195,7 +198,7 @@ func TestCtrlCWarningExpires(t *testing.T) {
 }
 
 func TestTabSwitching(t *testing.T) {
-	h := newTestHarness(t)
+	h := newHarness(t, newFakeBackend(t), noColorEnv(), 80, 24)
 	for _, step := range []struct{ key, want string }{
 		{"tab", "[2 Log]"}, {"tab", "[3 Settings]"}, {"tab", "[1 Permissions]"},
 		{"3", "[3 Settings]"}, {"2", "[2 Log]"}, {"1", "[1 Permissions]"},
@@ -203,6 +206,105 @@ func TestTabSwitching(t *testing.T) {
 		h.press(step.key)
 		h.contains(step.want)
 	}
+}
+
+// With color, state shows as tint instead of brackets: the active tab and
+// every active value are pills, and the selected row keeps its semantic
+// colors on the selected surface instead of one flat highlight.
+func TestColorMarksStateWithTint(t *testing.T) {
+	h := newTestHarness(t)
+	th := h.m.theme()
+	h.lacks("[1 Permissions]", "[normal]", "[allow]", "> Mode")
+	tint := func(tn tone) cell { return cell{fg: rgb(th.p.tones[tn].fg), bg: rgb(th.p.tones[tn].bg)} }
+	checkCell(t, h, "Permissions", "1 Permissions", tint(toneInfo))
+	checkCell(t, h, "Mode", "normal", tint(toneOK)) // the Mode row starts selected
+	checkCell(t, h, "programs.list", "allow", tint(toneOK))
+
+	h.selectRow("intents.delete")
+	checkCell(t, h, "intents.delete", th.g.bar, cell{fg: rgb(th.p.accent), bg: rgb(th.p.selected)})
+	checkCell(t, h, "intents.delete", "intents.delete", cell{fg: rgb(th.p.text), bg: rgb(th.p.selected)})
+	checkCell(t, h, "intents.delete", "deny", tint(toneDanger))
+	checkCell(t, h, "intents.delete", "allow", cell{fg: rgb(th.p.muted), bg: rgb(th.p.selected)})
+	h.press("2")
+	checkCell(t, h, "Permissions", "2 Log", tint(toneInfo))
+}
+
+// cell is one printable rune of a raw screen line with its colors as
+// "r,g,b" ("" for the terminal default).
+type cell struct {
+	r      rune
+	fg, bg string
+}
+
+func rgb(c color.Color) string {
+	r, g, b, _ := c.RGBA()
+	return fmt.Sprintf("%d,%d,%d", r>>8, g>>8, b>>8)
+}
+
+// cells interprets the SGR sequences of one raw line.
+func cells(line string) []cell {
+	var out []cell
+	var fg, bg string
+	for line != "" {
+		if strings.HasPrefix(line, "\x1b[") {
+			end := strings.IndexByte(line, 'm')
+			params := strings.Split(line[2:end], ";")
+			for i := 0; i < len(params); i++ {
+				switch p := params[i]; {
+				case p == "" || p == "0":
+					fg, bg = "", ""
+				case (p == "38" || p == "48") && i+4 < len(params) && params[i+1] == "2":
+					c := strings.Join(params[i+2:i+5], ",")
+					if p == "38" {
+						fg = c
+					} else {
+						bg = c
+					}
+					i += 4
+				}
+			}
+			line = line[end+1:]
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(line)
+		out = append(out, cell{r: r, fg: fg, bg: bg})
+		line = line[size:]
+	}
+	return out
+}
+
+// checkCell finds the first line containing row, then the first occurrence
+// of s in it, and checks every rune of s has want's colors.
+func checkCell(t *testing.T, h *harness, row, s string, want cell) {
+	t.Helper()
+	cs := cells(rawLine(t, h, row))
+	text := make([]rune, len(cs))
+	for i, c := range cs {
+		text[i] = c.r
+	}
+	i := strings.Index(string(text), s)
+	if i < 0 {
+		t.Fatalf("line with %q lacks %q", row, s)
+	}
+	start := len([]rune(string(text)[:i]))
+	for _, c := range cs[start : start+len([]rune(s))] {
+		if c.fg != want.fg || c.bg != want.bg {
+			t.Errorf("%q in the %q line is drawn fg %s on bg %s, want fg %s on bg %s", s, row, c.fg, c.bg, want.fg, want.bg)
+			return
+		}
+	}
+}
+
+// rawLine returns the first raw screen line whose text contains s.
+func rawLine(t *testing.T, h *harness, s string) string {
+	t.Helper()
+	for _, l := range strings.Split(h.raw(), "\n") {
+		if strings.Contains(ansi.Strip(l), s) {
+			return l
+		}
+	}
+	t.Fatalf("no line contains %q:\n%s", s, h.screen())
+	return ""
 }
 
 func TestFilterTakesTypedKeysAndClears(t *testing.T) {
@@ -246,11 +348,17 @@ func TestFilterMatchesDescriptionsInCurrentLanguage(t *testing.T) {
 }
 
 func TestLogBlockedFilterAndJump(t *testing.T) {
-	h := newTestHarness(t)
+	h := newHarness(t, newFakeBackend(t), noColorEnv(), 80, 24)
 	h.press("2")
-	h.contains("Audit log: all entries", "chain verified (6 entries)", "reports.get", "12-04 19:15:02")
+	h.contains("[chain verified (6 entries)]", "reports.get", "12-04 19:15:02")
+	if title := h.line("Audit log"); !strings.Contains(title, "[all entries]") {
+		t.Errorf("log title %q does not name the filter", title)
+	}
 	h.press("f")
-	h.contains("Audit log: blocked only", "intents.submit", "intents.delete")
+	h.contains("intents.submit", "intents.delete")
+	if title := h.line("Audit log"); !strings.Contains(title, "[blocked only]") {
+		t.Errorf("log title %q does not show the blocked-only filter", title)
+	}
 	h.lacks("reports.get", "scopes.list")
 	h.press("down", "enter")
 	if h.m.tab != tabPermissions || h.m.perms.cursor != "intents.delete" {
@@ -260,7 +368,7 @@ func TestLogBlockedFilterAndJump(t *testing.T) {
 }
 
 func TestLogJumpClearsHidingFilter(t *testing.T) {
-	h := newTestHarness(t)
+	h := newHarness(t, newFakeBackend(t), noColorEnv(), 80, 24)
 	h.press("/")
 	h.typeText("payments")
 	h.press("enter", "2", "right")
@@ -288,9 +396,9 @@ func TestLogShowsBrokenChain(t *testing.T) {
 }
 
 func TestPresetIsStagedAndUndoable(t *testing.T) {
-	h := newTestHarness(t)
+	h := newHarness(t, newFakeBackend(t), noColorEnv(), 80, 24)
 	h.press("p")
-	h.contains("Drafts allowed (ask) (recommended)", "> Drafts allowed")
+	h.contains("> Drafts allowed (ask)  [recommended]")
 	h.press("up", "enter")
 	if len(h.b.saves) != 0 {
 		t.Fatal("a preset saved immediately")
@@ -464,12 +572,75 @@ func TestMouseWheelAndClicks(t *testing.T) {
 	}
 }
 
+// On a wide terminal the tabs share the top bar with the brand and the
+// status, and the detail card beside the list takes no clicks.
+func TestMouseClicksOnTheWideLayout(t *testing.T) {
+	b := newFakeBackend(t)
+	b.loaded.Config.Display.Mouse = config.On
+	h := newHarness(t, b, unicodeEnv(), 120, 40)
+	bar := h.line("Permissions")
+	click := func(x, y int) { h.send(tea.MouseClickMsg{Button: tea.MouseLeft, X: x, Y: y}) }
+	click(2, 0) // the brand is not a tab
+	if h.m.tab != tabPermissions {
+		t.Fatalf("a click on the brand switched to tab %d", h.m.tab)
+	}
+	click(ansi.StringWidth(bar[:strings.Index(bar, "3 Settings")]), 0)
+	if h.m.tab != tabSettings {
+		t.Fatalf("click on the tab in the top bar: tab %d", h.m.tab)
+	}
+	click(5, 2+3) // the body starts below the bar and a spacer; line 3 is "Log out"
+	if h.m.settings.cursor != setLogout {
+		t.Errorf("click on a row: cursor %d", h.m.settings.cursor)
+	}
+	click(110, 2+2) // inside the detail card, level with "Log in"
+	if h.m.settings.cursor != setLogout {
+		t.Errorf("a click on the detail card moved the cursor to %d", h.m.settings.cursor)
+	}
+}
+
 func TestLightBackgroundChangesPalette(t *testing.T) {
 	h := newTestHarness(t)
 	dark := h.raw()
 	h.send(tea.BackgroundColorMsg{Color: color.White})
 	if light := h.raw(); light == dark || ansi.Strip(light) != ansi.Strip(dark) {
 		t.Error("a light background should change only the colors")
+	}
+}
+
+// On a 256-color terminal the palette uses hand-picked indexed colors, so
+// surfaces stay gray and the amber tint stays amber instead of whatever
+// automatic downsampling picks (navy surfaces, a red warn tint).
+func TestColorDepthPicksMatchingPalette(t *testing.T) {
+	h := newTestHarness(t)
+	h.send(tea.ColorProfileMsg{Profile: colorprofile.ANSI256})
+	raw := h.raw()
+	if strings.Contains(raw, "38;2;") || strings.Contains(raw, "48;2;") {
+		t.Error("a 256-color terminal got truecolor sequences")
+	}
+	selected := rawLine(t, h, "Mode")
+	if !strings.Contains(selected, "48;5;236m") {
+		t.Errorf("the selected row is not on the gray selected surface: %q", selected)
+	}
+	h.selectRow("reports.list")
+	if line := rawLine(t, h, "reports.list"); !strings.Contains(line, "48;5;58m") {
+		t.Errorf("the ask pill lost its amber tint: %q", line)
+	}
+
+	// A 16-color terminal keeps text colors but drops every surface and
+	// tint behind the body.
+	h.send(tea.ColorProfileMsg{Profile: colorprofile.ANSI})
+	for _, l := range strings.Split(h.raw(), "\n")[1:] {
+		if sgrMatches(l, func(n int) bool { return n >= 40 && n <= 48 || n >= 100 && n <= 107 }) {
+			t.Fatalf("a 16-color body line has a background: %q", l)
+		}
+	}
+
+	// A terminal without color gets the NO_COLOR rendering, where brackets
+	// and the ">" marker carry the state the tints would have.
+	h.send(tea.ColorProfileMsg{Profile: colorprofile.ASCII})
+	h.contains("[1 Permissions]", "> reports.list", "[ask]")
+	if hasColorSGR(h.raw()) {
+		t.Error("a colorless terminal got color sequences")
 	}
 }
 
@@ -493,16 +664,16 @@ func TestReviewScrollsToEveryChange(t *testing.T) {
 		c.Network.ProxyURL = "socks5://127.0.0.1:9050"
 	})
 	h.press("s")
-	h.contains("Review 14 changes", "1-11 of 14")
+	h.contains("Review 14 changes", "1-10 of 14")
 	h.lacks("network.proxy_url")
 	h.press("down", "down", "down", "down")
-	h.contains("4-14 of 14")
+	h.contains("5-14 of 14")
 	if line := h.line("network.proxy_url"); !strings.Contains(line, "! network.proxy_url") ||
 		!strings.Contains(line, "none -> socks5://127.0.0.1:9050") || !strings.Contains(line, "LOOSER") {
 		t.Errorf("proxy change row = %q", line)
 	}
 	h.press("up", "up", "up", "up", "up")
-	h.contains("1-11 of 14", "! intents.delete")
+	h.contains("1-10 of 14", "! intents.delete")
 	h.press("enter")
 	if len(h.b.saves) != 0 {
 		t.Fatal("enter saved a review with looser changes")
@@ -511,6 +682,51 @@ func TestReviewScrollsToEveryChange(t *testing.T) {
 	if len(h.b.saves) != 1 || h.b.saves[0].cfg.Network.ProxyURL != "socks5://127.0.0.1:9050" {
 		t.Errorf("saves = %d", len(h.b.saves))
 	}
+}
+
+// A change too long for its column moves under its key and wraps there, so
+// the review never hides any part of the value being approved, even on the
+// smallest terminal where reaching it takes scrolling.
+func TestReviewShowsLongChangesWhole(t *testing.T) {
+	stageLong := func(h *harness) {
+		h.m.stage("", func(c *config.Config) {
+			c.Constraints.AllowedAttachDirs = append(c.Constraints.AllowedAttachDirs, "/srv/evidence/long-engagement-2026")
+			c.Network.ProxyURL = "socks5://127.0.0.1:9050"
+		})
+		h.press("s")
+	}
+	h := newTestHarness(t)
+	stageLong(h)
+	h.contains("+ /srv/evidence/long-engagement-2026", "none -> socks5://127.0.0.1:9050")
+
+	// A proxy URL longer than the card is wider can hide its real host at
+	// the end; the wrapped value shows all of it.
+	b := newFakeBackend(t)
+	bad := savedConfig()
+	url := "http://proxy.corp.example.com.internal.example.org/" + strings.Repeat("a", 60) + "@evil.example.net:8080"
+	bad.Network.ProxyURL = url
+	b.loaded = config.Loaded{State: config.StateTampered, Config: config.Default(), Unverified: &bad}
+	h = newHarness(t, b, unicodeEnv(), 120, 40)
+	h.press("s")
+	// The URL wraps across lines inside the card: read it back without the
+	// card's border and indentation.
+	var text strings.Builder
+	for _, l := range strings.Split(h.screen(), "\n") {
+		text.WriteString(strings.TrimSpace(strings.Trim(strings.TrimSpace(l), "│")))
+	}
+	if !strings.Contains(text.String(), "none -> "+url) {
+		t.Errorf("the review hides part of the proxy URL:\n%s", h.screen())
+	}
+	if line := h.line("network.proxy_url"); !strings.Contains(line, "! network.proxy_url") || !strings.Contains(line, "LOOSER") {
+		t.Errorf("proxy change heading = %q", line)
+	}
+
+	h = newHarness(t, newFakeBackend(t), unicodeEnv(), minWidth, minHeight)
+	stageLong(h)
+	for range 6 {
+		h.press("down")
+	}
+	h.contains("none -> socks5://127.0.0.1:9050")
 }
 
 // While a backend call runs, the screen says so and keys cannot close it.

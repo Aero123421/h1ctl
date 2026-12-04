@@ -88,7 +88,7 @@ func TestProxyEditor(t *testing.T) {
 }
 
 func TestSettingsChoicesAreStagedAndPreviewed(t *testing.T) {
-	h := newTestHarness(t)
+	h := newHarness(t, newFakeBackend(t), noColorEnv(), 80, 24)
 	h.press("3")
 	h.selectSetting(setLanguage)
 	h.press("right")
@@ -130,7 +130,36 @@ func TestSettingsLoginLogoutAndConnection(t *testing.T) {
 	if h.b.logouts != 1 {
 		t.Fatalf("logouts = %d", h.b.logouts)
 	}
-	h.contains("Logged out", "Account           not logged in")
+	h.contains("Logged out", "Account            not logged in")
+}
+
+// An overlay too long for its padded card takes the padding rows rather
+// than lose its last lines.
+func TestLoginOverlayKeepsGuidanceOnShortTerminals(t *testing.T) {
+	h := newHarness(t, newFakeBackend(t), unicodeEnv(), 99, 22)
+	h.b.loginErr = ErrUnauthorized
+	h.press("3", "enter")
+	typeCredentials(h)
+	h.press("enter")
+	h.contains("HackerOne rejected these credentials (401).", "Organization (Customer API) tokens do not work")
+}
+
+// A paste resets the selection to the row it may add, so that row must be
+// on screen even when the list was scrolled.
+func TestPasteShowsTheRowItSelects(t *testing.T) {
+	b := newFakeBackend(t)
+	for i := range 30 {
+		b.loaded.Config.Constraints.AllowedAttachDirs = append(b.loaded.Config.Constraints.AllowedAttachDirs, fmt.Sprintf("./dir%02d", i))
+	}
+	h := newHarness(t, b, unicodeEnv(), 80, 24)
+	h.press("3")
+	h.selectSetting(setAttachDirs)
+	h.press("enter")
+	for range 30 {
+		h.press("down")
+	}
+	h.send(pasteMsg("/srv/new"))
+	h.contains("+ add /srv/new")
 }
 
 func parseAttachDirProblem(raw string) string {

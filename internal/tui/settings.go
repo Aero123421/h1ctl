@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -31,6 +32,13 @@ const (
 
 const settingLabelW = 18
 
+// Settings list widths beside the detail card on wide terminals.
+const (
+	settingsListMinW = 66
+	settingsListMaxW = 76
+	settingsCardMinW = 30
+)
+
 type settingsView struct {
 	cursor  settingID
 	scroll  int
@@ -52,6 +60,8 @@ type setting struct {
 	hint    msgID
 	value   func(m Model, th theme) string
 	changed func(o, d config.Config) bool
+	// toneOf colors a choice; nil means every value is informational.
+	toneOf func(v string) tone
 }
 
 type settingSection struct {
@@ -85,6 +95,12 @@ var settingSections = []settingSection{
 			},
 			choose:  func(c *config.Config, v string) { c.Output.Sanitization = config.Sanitization(v) },
 			changed: func(o, d config.Config) bool { return o.Output.Sanitization != d.Output.Sanitization },
+			toneOf: func(v string) tone {
+				if config.Sanitization(v) == config.SanitizeStrict {
+					return toneOK
+				}
+				return toneWarn
+			},
 		},
 		{
 			id: setFieldLen, label: mSetFieldLen, help: mHelpFieldLen,
@@ -150,15 +166,26 @@ type settingLine struct {
 	text func(m Model, th theme, w int) string
 }
 
-func settingLines() []settingLine {
+// settingLines lays out the Settings list for listH lines: the sections
+// under their headers, with a blank line between sections when everything
+// still fits and packed tight otherwise (the header hairlines keep them
+// apart), so 80x24 shows every setting at once.
+func settingLines(listH int) []settingLine {
+	if lines := buildSettingLines(true); len(lines) <= listH {
+		return lines
+	}
+	return buildSettingLines(false)
+}
+
+func buildSettingLines(spaced bool) []settingLine {
 	var out []settingLine
 	for i, sec := range settingSections {
-		if i > 0 {
+		if i > 0 && spaced {
 			out = append(out, settingLine{text: func(Model, theme, int) string { return "" }})
 		}
 		title := sec.title
 		out = append(out, settingLine{text: func(m Model, th theme, w int) string {
-			return "  " + th.title.Render(clip(tr(m.lang(), title), w-2))
+			return "  " + th.header(tr(m.lang(), title), w-2)
 		}})
 		if title == mSecAccount {
 			out = append(out, settingLine{text: Model.accountLine})
@@ -184,38 +211,49 @@ func settingByID(id settingID) *setting {
 	return nil
 }
 
-func settingsListHeight(bodyH int) int { return max(1, bodyH-detailBarH) }
+// settingsLayout is the list height and, on wide terminals, the list width
+// beside the detail card (0 when the detail bar sits under the list).
+func settingsLayout(w, bodyH int) (listH, listW int) {
+	if w >= panelMinW {
+		return max(1, bodyH), max(settingsListMinW, min(settingsListMaxW, w-panelGap-settingsCardMinW))
+	}
+	return max(1, bodyH-detailLines-detailGap(bodyH)), 0
+}
+
+func settingsListHeight(w, bodyH int) int {
+	h, _ := settingsLayout(w, bodyH)
+	return h
+}
 
 func (m Model) settingsStatus() string {
-	n := len(settingLines())
-	w, h := m.size()
-	listH := settingsListHeight(m.bodyHeight(m.theme(), w, h))
+	l := m.layout(m.theme())
+	listH := settingsListHeight(l.bodyW, l.bodyH)
+	n := len(settingLines(listH))
 	if n <= listH {
 		return ""
 	}
 	return trf(m.lang(), mRowsFmt, m.settings.scroll+1, min(n, m.settings.scroll+listH), n)
 }
 
-func (m *Model) clampSettings(bodyH int) {
-	lines := settingLines()
+func (m *Model) clampSettings(w, bodyH int) {
+	h := settingsListHeight(w, bodyH)
+	lines := settingLines(h)
 	idx := slices.IndexFunc(lines, func(l settingLine) bool { return l.row != nil && l.row.id == m.settings.cursor })
 	top := idx
 	for top > 0 && lines[top-1].row == nil {
 		top--
 	}
-	h := settingsListHeight(bodyH)
 	m.settings.scroll = follow(follow(m.settings.scroll, top, h, len(lines)), idx, h, len(lines))
 }
 
 func (m *Model) moveSettings(dir int) {
-	lines := settingLines()
-	i := slices.IndexFunc(lines, func(l settingLine) bool { return l.row != nil && l.row.id == m.settings.cursor })
-	for j := i + dir; j >= 0 && j < len(lines); j += dir {
-		if lines[j].row != nil {
-			m.settings.cursor = lines[j].row.id
-			return
+	var ids []settingID
+	for _, sec := range settingSections {
+		for _, row := range sec.rows {
+			ids = append(ids, row.id)
 		}
 	}
+	m.settings.cursor = step(ids, m.settings.cursor, dir)
 }
 
 func (m *Model) settingsKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -245,38 +283,89 @@ func (m *Model) settingsKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 }
 
 func (m Model) viewSettings(th theme, w, bodyH int) []string {
-	lines := settingLines()
-	h := settingsListHeight(bodyH)
-	var out []string
+	h, listW := settingsLayout(w, bodyH)
+	lines := settingLines(h)
+	if listW == 0 {
+		listW = w
+	}
+	var list []string
 	for _, l := range window(lines, m.settings.scroll, h) {
-		out = append(out, l.text(m, th, w))
+		list = append(list, l.text(m, th, listW))
 	}
-	out = append(padLines(out, h), th.rule(w))
-	if row := settingByID(m.settings.cursor); row != nil {
-		out = append(out, wrapMax(tr(m.lang(), row.help), w, 2)...)
+	list = padLines(list, h)
+	row := settingByID(m.settings.cursor)
+	if listW < w {
+		side := m.settingPanel(th, row, w-listW-panelGap, h)
+		for i := range list {
+			list[i] = padRight(list[i], listW+panelGap) + side[i]
+		}
+		return list
 	}
-	return out
+	if row == nil {
+		return list
+	}
+	help := padLines(wrapStyled(th.secondary, tr(m.lang(), row.help), w-2, detailLines), detailLines)
+	return append(append(list, make([]string, detailGap(bodyH))...), th.aside(toneInfo, help, w)...)
+}
+
+// settingValue is the row's staged value: its choices as a segmented
+// control, its value, or nothing for plain actions.
+func (m Model) settingValue(th theme, row *setting) string {
+	var b strings.Builder
+	if row.choices != nil {
+		vals, cur := row.choices(m)
+		b.WriteString(choices(th, vals, cur, func(i int) tone {
+			if row.toneOf == nil {
+				return toneInfo
+			}
+			return row.toneOf(vals[i])
+		}))
+	}
+	if row.value != nil {
+		if v := row.value(m, th); v != "" {
+			b.WriteString(" " + v + " ")
+		}
+	}
+	return b.String()
 }
 
 func (m Model) settingRowLine(th theme, row *setting, w int) string {
 	selected := row.id == m.settings.cursor
-	segs := []seg{{marker(selected) + padRight(tr(m.lang(), row.label), settingLabelW), th.plain.Render}}
-	if row.choices != nil {
-		vals, cur := row.choices(m)
-		segs = append(segs, choiceSegs(th, vals, cur, func(int) func(...string) string { return th.accent.Render })...)
+	parts := []string{rowLabel(th, tr(m.lang(), row.label), selected, settingLabelW), m.settingValue(th, row)}
+	if row.hint != 0 {
+		// Values and hints start where the text of a choice does.
+		parts = append(parts, " "+th.muted.Render(tr(m.lang(), row.hint)))
 	}
-	if row.value != nil {
-		if v := row.value(m, th); v != "" {
-			segs = append(segs, seg{v + "  ", th.plain.Render})
+	if row.changed != nil {
+		parts = append(parts, m.changedTag(th, row.changed(m.st.original, m.st.draft)))
+	}
+	return rowLine(th, parts, selected, w)
+}
+
+// settingPanel is the detail card beside the Settings list on wide
+// terminals: what the selected setting does and its staged value.
+func (m Model) settingPanel(th theme, row *setting, w, h int) []string {
+	var lines []string
+	frame := th.sideCard(w, h)
+	if row != nil {
+		lang := m.lang()
+		iw := max(1, frame.textW())
+		lines = append(lines, th.title.Render(clip(tr(lang, row.label), iw)), "")
+		lines = append(lines, wrapStyled(th.secondary, tr(lang, row.help), iw, h)...)
+		if v := strings.TrimSpace(m.settingValue(th, row)); v != "" || row.hint != 0 {
+			lines = append(lines, "", th.rule(iw), "")
+			if v != "" {
+				lines = append(lines, clip(v, iw))
+			}
+			if row.hint != 0 {
+				lines = append(lines, th.muted.Render(tr(lang, row.hint)))
+			}
+		}
+		if row.changed != nil && row.changed(m.st.original, m.st.draft) {
+			lines = append(lines, "", th.changed.Render(tr(lang, mChanged)))
 		}
 	}
-	if row.hint != 0 {
-		segs = append(segs, seg{tr(m.lang(), row.hint), th.muted.Render})
-	}
-	if row.changed != nil && row.changed(m.st.original, m.st.draft) {
-		segs = append(segs, m.changedSeg(th, true)...)
-	}
-	return rowLine(th, segs, selected, w)
+	return th.card(fitCard(lines, frame), frame)
 }
 
 func (m Model) accountLine(th theme, w int) string {
@@ -293,11 +382,11 @@ func (m Model) accountLine(th theme, w int) string {
 		if a.acct.Source == config.SourceEnv {
 			src = tr(lang, mSourceEnv)
 		}
-		v = trf(lang, mAccountFmt, disp(a.acct.Username), src)
+		v = th.title.Render(trf(lang, mAccountFmt, disp(a.acct.Username), src))
 	default:
 		v = th.muted.Render(tr(lang, mNotLoggedIn))
 	}
-	return clip("  "+padRight(tr(lang, mAccountLabel), settingLabelW)+v, w)
+	return clip("  "+th.plain.Render(padRight(tr(lang, mAccountLabel), settingLabelW))+" "+v, w)
 }
 
 func (m Model) attachDirsValue(th theme) string {
@@ -309,12 +398,12 @@ func (m Model) attachDirsValue(th theme) string {
 	if len(dirs) > 1 {
 		v += " +" + strconv.Itoa(len(dirs)-1)
 	}
-	return v
+	return th.plain.Render(v)
 }
 
 func (m Model) proxyValue(th theme) string {
 	if p := m.st.draft.Network.ProxyURL; p != "" {
-		return disp(p)
+		return th.plain.Render(disp(p))
 	}
 	return th.muted.Render(tr(m.lang(), mNoneValue))
 }

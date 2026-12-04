@@ -18,9 +18,12 @@ const (
 	// the rest to the program column.
 	maxDecision = 36
 	maxProgram  = 40
-	colOutcome  = 9
+	colOutcome  = 11 // " cancelled " pill
 	colGap      = "  "
-	logChrome   = 3 // title, chain status, column header
+	// logChrome is the title, a spacer, the column header and its hairline;
+	// logDetailLines the detail bar under the list.
+	logChrome      = 4
+	logDetailLines = 2
 )
 
 // logView is the Log tab state. req tags each refresh so a slow, stale
@@ -50,7 +53,9 @@ func (m Model) logEntries() []audit.Entry {
 	return out
 }
 
-func logListHeight(bodyH int) int { return max(1, bodyH-logChrome-detailBarH) }
+func logListHeight(bodyH int) int {
+	return max(1, bodyH-logChrome-logDetailLines-detailGap(bodyH))
+}
 
 func (m *Model) clampLog(bodyH int) {
 	n := len(m.logEntries())
@@ -100,53 +105,63 @@ func (m Model) logStatus() string {
 
 func (m Model) viewLog(th theme, w, bodyH int) []string {
 	lang := m.lang()
-	title := tr(lang, mLogTitleAll)
-	if m.log.blockedOnly {
-		title = tr(lang, mLogTitleBlocked)
-	}
-	if m.log.loading {
-		title += "  " + th.accent.Render(th.spinnerFrame(m.frame))
-	}
-	out := []string{th.title.Render(title), m.chainLine(th, w)}
+	out := []string{m.logTitle(th, w), ""}
 	entries := m.logEntries()
 	listH := logListHeight(bodyH)
 	switch {
 	case m.log.err != nil:
-		return append(out, "", th.danger.Render(clip(trf(lang, mLogErrFmt, disp(m.log.err.Error())), w)))
+		return append(out, "  "+th.danger.Render(clip(trf(lang, mLogErrFmt, disp(m.log.err.Error())), w-2)))
 	case m.log.entries == nil && m.log.loading:
-		return append(out, "", th.muted.Render(tr(lang, mLogLoading)))
+		return append(out, "  "+th.muted.Render(tr(lang, mLogLoading)))
 	case len(entries) == 0 && m.log.blockedOnly:
-		return append(out, "", th.muted.Render(clip(tr(lang, mLogEmptyBlocked), w)))
+		return append(out, "  "+th.muted.Render(clip(tr(lang, mLogEmptyBlocked), w-2)))
 	case len(entries) == 0:
-		return append(out, "", th.muted.Render(tr(lang, mLogEmpty)))
+		return append(out, "  "+th.muted.Render(tr(lang, mLogEmpty)))
 	}
 	cols := logColumns(w)
 	header := "  " + strings.Join([]string{
 		padRight(tr(lang, mColTime), colTime), padRight(tr(lang, mColTool), colTool),
 		padRight(tr(lang, mColProgram), cols.program), padRight(tr(lang, mColDecision), cols.decision), tr(lang, mColOutcome),
 	}, colGap)
-	out = append(out, th.muted.Render(clip(header, w)))
+	out = append(out, th.secondary.Bold(true).Render(clip(header, w)), th.rule(w))
 	var list []string
 	for i, e := range window(entries, m.log.scroll, listH) {
 		list = append(list, m.logLine(th, e, m.log.scroll+i == m.log.cursor, cols, w))
 	}
 	out = append(out, padLines(list, listH)...)
-	out = append(out, th.rule(w))
+	out = append(out, make([]string, detailGap(bodyH))...)
 	return append(out, m.logDetail(th, entries[m.log.cursor], w)...)
 }
 
-func (m Model) chainLine(th theme, w int) string {
+// logTitle is the title with the active filter, and the hash chain status
+// on the right.
+func (m Model) logTitle(th theme, w int) string {
+	lang := m.lang()
+	filter := th.pill(toneNeutral, tr(lang, mLogAll))
+	if m.log.blockedOnly {
+		filter = th.pill(toneWarn, tr(lang, mLogBlocked))
+	}
+	left := th.title.Render(tr(lang, mLogTitle)) + "  " + filter
+	if m.log.loading {
+		left += "  " + th.accent.Render(th.spinnerFrame(m.frame))
+	}
+	chain := clip(m.chainStatus(th), max(0, w-width(left)-2))
+	return left + strings.Repeat(" ", max(2, w-width(left)-width(chain))) + chain
+}
+
+// chainStatus is the result of the hash chain check.
+func (m Model) chainStatus(th theme) string {
 	lang := m.lang()
 	v := m.log.verify
 	switch {
 	case m.log.verifying:
 		return th.muted.Render(th.spinnerFrame(m.frame) + " " + tr(lang, mChainChecking))
 	case m.log.verifyErr != nil:
-		return th.danger.Render(clip(trf(lang, mChainErrFmt, disp(m.log.verifyErr.Error())), w))
+		return th.pill(toneDanger, trf(lang, mChainErrFmt, disp(m.log.verifyErr.Error())))
 	case !v.OK:
-		return th.danger.Render(clip(trf(lang, mChainBrokenFmt, v.BrokenAt, disp(v.Problem)), w))
+		return th.pill(toneDanger, trf(lang, mChainBrokenFmt, v.BrokenAt, disp(v.Problem)))
 	}
-	return th.ok.Render(clip(trf(lang, mChainOKFmt, v.Entries), w))
+	return th.pill(toneOK, trf(lang, mChainOKFmt, v.Entries))
 }
 
 func decisionText(e audit.Entry) string {
@@ -154,6 +169,32 @@ func decisionText(e audit.Entry) string {
 		return string(e.Decision) + " (" + e.Reason + ")"
 	}
 	return string(e.Decision)
+}
+
+// decisionTone grades what the policy decided.
+func decisionTone(e audit.Entry) tone {
+	switch {
+	case e.Blocked():
+		return toneDanger
+	case e.Decision == audit.DecisionCancelled:
+		return toneWarn
+	case e.Decision == audit.DecisionNone:
+		return toneNeutral
+	}
+	return toneOK
+}
+
+// outcomeTone grades what happened to the call.
+func outcomeTone(o audit.Outcome) tone {
+	switch o {
+	case audit.OutcomeOK:
+		return toneOK
+	case audit.OutcomeError:
+		return toneDanger
+	case audit.OutcomeBlocked, audit.OutcomeCancelled:
+		return toneWarn
+	}
+	return toneNeutral
 }
 
 func (m Model) entryTime(e audit.Entry, layout string) string {
@@ -178,26 +219,21 @@ func (m Model) logLine(th theme, e audit.Entry, selected bool, cols logCols, w i
 	if program == "" {
 		program = "-"
 	}
-	decStyle, outStyle := th.plain.Render, th.plain.Render
-	switch {
-	case e.Blocked():
-		decStyle = th.danger.Render
-	case e.Decision == audit.DecisionCancelled:
-		decStyle = th.warn.Render
+	cell := func(s string, cw int) string { return padRight(clip(s, cw), cw) + colGap }
+	decision := th.pill(decisionTone(e), disp(string(e.Decision)))
+	if e.Blocked() && e.Reason != "" {
+		decision += " " + th.muted.Render(disp(e.Reason))
 	}
-	switch e.Outcome {
-	case audit.OutcomeOK:
-		outStyle = th.ok.Render
-	case audit.OutcomeError:
-		outStyle = th.danger.Render
+	tool := th.plain
+	if selected {
+		tool = th.title
 	}
-	cell := func(s string, cw int) string { return padRight(clip(disp(s), cw), cw) + colGap }
-	return rowLine(th, []seg{
-		{marker(selected) + cell(m.entryTime(e, "01-02 15:04:05"), colTime), th.muted.Render},
-		{cell(e.Tool, colTool), th.plain.Render},
-		{cell(program, cols.program), th.plain.Render},
-		{cell(decisionText(e), cols.decision), decStyle},
-		{disp(string(e.Outcome)), outStyle},
+	return rowLine(th, []string{
+		th.marker(selected) + cell(th.secondary.Render(m.entryTime(e, "01-02 15:04:05")), colTime),
+		cell(tool.Render(disp(e.Tool)), colTool),
+		cell(th.secondary.Render(disp(program)), cols.program),
+		cell(decision, cols.decision),
+		th.pill(outcomeTone(e.Outcome), disp(string(e.Outcome))),
 	}, selected, w)
 }
 
@@ -216,5 +252,6 @@ func (m Model) logDetail(th theme, e audit.Entry, w int) []string {
 	default:
 		second = trf(lang, mLogJumpHintFmt, e.Tool)
 	}
-	return []string{clip(disp(first), w), th.muted.Render(clip(disp(second), w))}
+	lines := []string{th.plain.Render(clip(disp(first), w-2)), th.secondary.Render(clip(disp(second), w-2))}
+	return th.aside(decisionTone(e), lines, w)
 }

@@ -1,24 +1,24 @@
-h1ctl  @alice  signed  mode: normal  2 unsaved
-[1 Permissions]   2 Log    3 Settings 
-────────────────────────────────────────────────────────────────────────────────
-  scopes.exclusions  [allow]  ask     deny   
-  weaknesses.list    [allow]  ask     deny   
-  hacktivity.search  [allow]  ask     deny   
-
-  PRIVATE READ
-  reports.list        allow  [ask]    deny   
-  reports.get        [allow]  ask     deny     * changed
-  intents.list        allow  [ask]    deny   
-  intents.get         allow  [ask]    deny   
-  payments.balance    allow  [ask]    deny   
-  payments.earnings   allow  [ask]    deny   
-  payments.payouts    allow  [ask]    deny   
-
-  DRAFTS
-> intents.create      allow   ask    [deny]    * changed                        
-────────────────────────────────────────────────────────────────────────────────
-Create a draft report intent for a program with Report Assistant.
-Risk: Creates a draft report intent on HackerOne. Nothing is submitted to the...
-────────────────────────────────────────────────────────────────────────────────
-↑↓ move   ←→ change   / filter   p presets   s save   ? help
-rows 8-22 of 32
+ h1ctl                            @alice  [signed]  mode: [normal]  [2 unsaved] 
+ [1 Permissions]  2 Log   3 Settings 
+ ──────────────────────────────────────────────────────────────────────────────
+   scopes.exclusions  [allow]  ask     deny   
+   weaknesses.list    [allow]  ask     deny   
+   hacktivity.search  [allow]  ask     deny   
+ 
+   PRIVATE READ ───────────────────────────────────────────────────────────────
+   reports.list        allow  [ask]    deny   
+   reports.get        [allow]  ask     deny     * changed
+   intents.list        allow  [ask]    deny   
+   intents.get         allow  [ask]    deny   
+   payments.balance    allow  [ask]    deny   
+   payments.earnings   allow  [ask]    deny   
+   payments.payouts    allow  [ask]    deny   
+ 
+   DRAFTS ─────────────────────────────────────────────────────────────────────
+ > intents.create      allow   ask    [deny]    * changed                      
+ 
+ ▎ Create a draft report intent for a program with Report Assistant.           
+ ▎ Risk  Creates a draft report intent on HackerOne. Nothing is submitted to   
+ ▎       the program.                                                          
+                                                                rows 8-22 of 32
+ ↑↓ move   ←→ change   / filter   p presets   s save   ? help

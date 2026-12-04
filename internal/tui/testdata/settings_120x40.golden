@@ -1,40 +1,40 @@
-h1ctl  @alice  signed  mode: normal
- 1 Permissions    2 Log   [3 Settings]
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ACCOUNT
-  Account           @alice (keychain)
-> Log in            enter: open                                                                                         
-  Log out           enter: open
-  Test connection   enter: run
+  h1ctl    1 Permissions   2 Log   3 Settings                                          @alice   signed   mode:  normal  
 
-  OUTPUT
-  Sanitization       standard  [strict] 
-  Max field length   1000   2000   4000  [8000]  16000   32000  
+   ACCOUNT ──────────────────────────────────────────────────────────────────  ╭──────────────────────────────────────╮
+   Account            @alice (keychain)                                        │                                      │
+ ▎ Log in             enter: open                                              │  Log in                              │
+   Log out            enter: open                                              │                                      │
+   Test connection    enter: run                                               │  Store a HackerOne Hacker API token  │
+                                                                               │  in the OS keychain. h1ctl checks    │
+   OUTPUT ───────────────────────────────────────────────────────────────────  │  it with HackerOne first.            │
+   Sanitization       standard   strict                                        │                                      │
+   Max field length   1000   2000   4000   8000   16000   32000                │  ──────────────────────────────────  │
+                                                                               │                                      │
+   SAFETY ───────────────────────────────────────────────────────────────────  │  enter: open                         │
+   Attachment dirs    ./evidence  enter: edit                                  │                                      │
+   Proxy              none  enter: edit                                        │                                      │
+                                                                               │                                      │
+   DISPLAY ──────────────────────────────────────────────────────────────────  │                                      │
+   Language           en   ja                                                  │                                      │
+   Borders            auto   unicode   ascii                                   │                                      │
+   Mouse              off   on                                                 │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               │                                      │
+                                                                               ╰──────────────────────────────────────╯
 
-  SAFETY
-  Attachment dirs   ./evidence  enter: edit
-  Proxy             none  enter: edit
-
-  DISPLAY
-  Language          [en]  ja  
-  Borders           [auto]  unicode   ascii  
-  Mouse             [off]  on  
-
-
-
-
-
-
-
-
-
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Store a HackerOne Hacker API token in the OS keychain. h1ctl checks it with HackerOne first.
-
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-↑↓ move   ←→ change   enter open   s save   u undo   ? help
-
+  ↑↓  move   ←→  change   enter  open   s  save   u  undo   ?  help

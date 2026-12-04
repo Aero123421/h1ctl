@@ -34,8 +34,9 @@ type variant struct {
 var variants = []variant{
 	{name: "80x24", w: 80, h: 24, env: unicodeEnv()},
 	{name: "120x40", w: 120, h: 40, env: unicodeEnv()},
+	// A Japanese UTF-8 terminal gets the Unicode glyphs like any other.
 	{
-		name: "80x24_ja", w: 80, h: 24, ascii: true,
+		name: "80x24_ja", w: 80, h: 24,
 		env:     env{"TERM": "xterm-256color", "LANG": "ja_JP.UTF-8"},
 		display: func(d *config.Display) { d.Language = config.LangJA },
 	},
@@ -214,7 +215,15 @@ func TestRenderInvariants(t *testing.T) {
 		{name: "20x5", w: 20, h: 5, env: unicodeEnv()},
 		{name: "49x13", w: 49, h: 13, env: unicodeEnv()},
 		{name: "50x14", w: 50, h: 14, env: unicodeEnv()},
-		{name: "50x14_ja", w: 50, h: 14, env: env{"TERM": "xterm", "LANG": "ja_JP.UTF-8"}, ascii: true,
+		{name: "50x14_ja", w: 50, h: 14, env: env{"TERM": "xterm", "LANG": "ja_JP.UTF-8"},
+			display: func(d *config.Display) { d.Language = config.LangJA }},
+		// A terminal that draws ambiguous-width runes two cells wide says so
+		// with RUNEWIDTH_EASTASIAN=1 and gets pure ASCII.
+		{name: "80x24_ja_eastasian", w: 80, h: 24, ascii: true,
+			env:     env{"TERM": "xterm-256color", "LANG": "ja_JP.UTF-8", "RUNEWIDTH_EASTASIAN": "1"},
+			display: func(d *config.Display) { d.Language = config.LangJA }},
+		{name: "120x40_ja_nocolor", w: 120, h: 40, noColor: true,
+			env:     env{"TERM": "xterm-256color", "LANG": "ja_JP.UTF-8", "NO_COLOR": "1"},
 			display: func(d *config.Display) { d.Language = config.LangJA }},
 		{name: "64x18", w: 64, h: 18, env: unicodeEnv()},
 		{name: "100x30", w: 100, h: 30, env: unicodeEnv()},
@@ -263,6 +272,12 @@ func checkInvariants(t *testing.T, raw string, v variant) {
 // any SGR sequence (30-39, 40-49, 90-97, 100-107, including 38/48
 // extended colors).
 func hasColorSGR(s string) bool {
+	return sgrMatches(s, func(n int) bool { return (n >= 30 && n <= 49) || (n >= 90 && n <= 97) || (n >= 100 && n <= 107) })
+}
+
+// sgrMatches reports whether any parameter of any SGR sequence in s
+// satisfies match.
+func sgrMatches(s string, match func(int) bool) bool {
 	for {
 		i := strings.Index(s, "\x1b[")
 		if i < 0 {
@@ -283,7 +298,7 @@ func hasColorSGR(s string) bool {
 			if err != nil {
 				continue
 			}
-			if (n >= 30 && n <= 49) || (n >= 90 && n <= 97) || (n >= 100 && n <= 107) {
+			if match(n) {
 				return true
 			}
 		}

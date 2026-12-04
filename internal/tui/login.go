@@ -74,18 +74,15 @@ func (f loginForm) lines(m Model, th theme, w int) []string {
 	lang := m.lang()
 	render := func(i int, label msgID, fl field) []string {
 		focused := f.focus == i && !f.busy
-		mark := "  "
-		if focused {
-			mark = "> "
-		}
-		return []string{th.muted.Render(tr(lang, label)), mark + fl.render(th, focused, w-2)}
+		return []string{th.secondary.Render(tr(lang, label)), inputBar(th, focused, fl.render(th, focused, w-3), w)}
 	}
 	out := render(0, mUsernameLabel, f.user)
+	out = append(out, "")
 	out = append(out, render(1, mTokenLabel, f.token)...)
 	out = append(out, "", th.muted.Render(clip(tr(lang, mLoginHint), w)))
 	switch {
 	case f.busy:
-		out = append(out, "", th.accent.Render(th.spinnerFrame(m.frame)+" "+tr(lang, mCheckingLogin)))
+		out = append(out, "", th.accent.Render(th.spinnerFrame(m.frame))+" "+th.secondary.Render(tr(lang, mCheckingLogin)))
 	case f.err != nil:
 		out = append(out, "")
 		out = append(out, loginErrLines(th, lang, f.err, w)...)
@@ -93,33 +90,37 @@ func (f loginForm) lines(m Model, th theme, w int) []string {
 	return out
 }
 
-// loginErrLines explains a failed login. A 401 gets the guidance users
-// need most: the username is the token identifier, where to create a Hacker
-// API token, and that organization tokens do not work.
+// loginErrLines explains a failed login in a danger callout. A 401 gets the
+// guidance users need most: the username is the token identifier, where to
+// create a Hacker API token, and that organization tokens do not work.
 func loginErrLines(th theme, lang config.Language, err error, w int) []string {
+	var lines []string
 	switch {
 	case errors.Is(err, ErrUnauthorized):
-		out := wrapStyled(th.danger, tr(lang, m401Title), w, 2)
+		lines = wrapStyled(th.danger, tr(lang, m401Title), w-2, 2)
 		for _, id := range []msgID{m401User, m401Create, m401Org} {
-			for i, l := range wrapMax(tr(lang, id), w-2, 2) {
+			for i, l := range wrapMax(tr(lang, id), w-4, 2) {
 				prefix := "  "
 				if i == 0 {
-					prefix = "- "
+					prefix = th.text(toneDanger).UnsetBold().Render("-") + " "
 				}
-				out = append(out, prefix+l)
+				lines = append(lines, prefix+th.secondary.Render(l))
 			}
 		}
-		return out
 	case errors.Is(err, errEmptyCreds):
-		return wrapStyled(th.danger, tr(lang, mLoginEmpty), w, 2)
+		lines = wrapStyled(th.danger, tr(lang, mLoginEmpty), w-2, 2)
+	default:
+		lines = wrapStyled(th.danger, trf(lang, mLoginErrFmt, disp(err.Error())), w-2, 3)
 	}
-	return wrapStyled(th.danger, trf(lang, mLoginErrFmt, disp(err.Error())), w, 3)
+	return th.callout(toneDanger, lines, w)
 }
 
 // loginOverlay is the Settings "Log in" form.
 type loginOverlay struct{ form loginForm }
 
 func (o *loginOverlay) busy() bool { return o.form.busy }
+
+func (o *loginOverlay) tone(Model) tone { return toneInfo }
 
 func (o *loginOverlay) context(Model) keyCtx {
 	if o.form.busy {

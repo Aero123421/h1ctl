@@ -1,24 +1,24 @@
-h1ctl setup   [1/3 Login]   2/3 Choose preset    3/3 Done 
-────────────────────────────────────────────────────────────────────────────────
-Welcome. h1ctl lets AI agents use the HackerOne Hacker API only within the
-permissions you set.
+ h1ctl setup                                                                    
+ [1 Login] ──  2 Choose preset  ──  3 Done 
+ ──────────────────────────────────────────────────────────────────────────────
+ Welcome. h1ctl lets AI agents use the HackerOne Hacker API only within the
+ permissions you set.
+ 
+ Username (API token identifier)
+   alice_h1                                                                    
+ 
+ API token
+ > ****************WXYZ_                                                       
+ 
+ Create a Hacker API token at hackerone.com/settings/api_token/edit
+ 
+ ▎ HackerOne rejected these credentials (401).                                 
+ ▎ - The username is the API token identifier, not your email address.         
+ ▎ - Create a Hacker API token at hackerone.com/settings/api_token/edit        
+ ▎ - Organization (Customer API) tokens do not work with the Hacker API.       
 
-Username (API token identifier)
-  alice_h1
-API token
-> ****************WXYZ_
-
-Create a Hacker API token at hackerone.com/settings/api_token/edit
-
-HackerOne rejected these credentials (401).
-- The username is the API token identifier, not your email address.
-- Create a Hacker API token at hackerone.com/settings/api_token/edit
-- Organization (Customer API) tokens do not work with the Hacker API.
 
 
 
 
-
-────────────────────────────────────────────────────────────────────────────────
-tab next field   enter continue   esc quit
-
+ tab next field   enter continue   esc quit

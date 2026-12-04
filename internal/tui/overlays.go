@@ -35,6 +35,7 @@ type helpOverlay struct{ scroll int }
 
 func (o *helpOverlay) context(Model) keyCtx { return ctxHelp }
 func (o *helpOverlay) busy() bool           { return false }
+func (o *helpOverlay) tone(Model) tone      { return toneInfo }
 
 func (o *helpOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	switch {
@@ -63,6 +64,7 @@ func newPresetsOverlay() *presetsOverlay { return &presetsOverlay{cursor: recomm
 
 func (o *presetsOverlay) context(Model) keyCtx { return ctxPresets }
 func (o *presetsOverlay) busy() bool           { return false }
+func (o *presetsOverlay) tone(Model) tone      { return toneInfo }
 
 func (o *presetsOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	presets := config.Presets()
@@ -88,21 +90,33 @@ func (o *presetsOverlay) view(m Model, th theme, w, _ int) (string, []string) {
 	return tr(m.lang(), mPresetsTitle), lines
 }
 
-// presetLines lists the presets with their summaries; the wizard shares it.
+// presetLines lists the presets as selectable cards: a name line and up to
+// two summary lines each. The wizard shares it.
 func presetLines(th theme, lang config.Language, cursor, w int) []string {
 	var out []string
 	for i, p := range config.Presets() {
-		name := p.Name.In(string(lang))
+		selected := i == cursor
+		name := th.plain
+		if selected {
+			name = th.title
+		}
+		parts := []string{th.marker(selected), name.Render(p.Name.In(string(lang)))}
 		if p.Recommended {
-			name += " " + tr(lang, mRecommended)
+			parts = append(parts, "  "+th.pill(toneOK, tr(lang, mRecommended)))
 		}
-		if i == cursor {
-			out = append(out, th.selected.Render(padRight(clip("> "+name, w), w)))
-		} else {
-			out = append(out, "  "+th.accent.Render(clip(name, w-2)))
-		}
+		out = append(out, rowLine(th, parts, selected, w))
 		for _, l := range wrapMax(p.Summary.In(string(lang)), w-4, 2) {
-			out = append(out, "    "+th.muted.Render(l))
+			line := "    " + th.secondary.Render(l)
+			if selected && !th.noColor {
+				// The whole card of the selected preset sits on the
+				// selected surface; with Unicode its bar runs down the card.
+				bar := "  "
+				if !th.g.ascii {
+					bar = th.marker(true)
+				}
+				line = th.fill(bar+"  "+th.secondary.Render(l), th.p.selected, w)
+			}
+			out = append(out, line)
 		}
 	}
 	return out
@@ -129,6 +143,15 @@ type reviewOverlay struct {
 
 func (o *reviewOverlay) busy() bool { return o.saving }
 
+// tone warns in the border when saving needs y: looser changes, or
+// re-signing a config that was tampered with.
+func (o *reviewOverlay) tone(m Model) tone {
+	if o.resign || m.st.HasRiskierChange() {
+		return toneDanger
+	}
+	return toneInfo
+}
+
 func (o *reviewOverlay) context(m Model) keyCtx {
 	switch {
 	case o.saving:
@@ -148,8 +171,10 @@ func (o *reviewOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 		m.overlay = nil
 	case is(msg, keyMove):
 		w, h := m.overlaySize()
-		_, listH := o.layout(*m, m.theme(), w, h)
-		o.scroll = max(0, min(o.scroll+direction(msg), scrollMax(len(m.st.Diff()), listH)))
+		th := m.theme()
+		_, listH := o.layout(*m, th, w, h)
+		rows := changeLines(th, m.lang(), m.st.Diff(), w)
+		o.scroll = max(0, min(o.scroll+direction(msg), scrollMax(len(rows), listH)))
 	case is(msg, keyYes):
 		return o.save(m)
 	case is(msg, keyEnter):
@@ -171,22 +196,25 @@ func (o *reviewOverlay) save(m *Model) tea.Cmd {
 // fit above them.
 func (o *reviewOverlay) layout(m Model, th theme, w, h int) ([]string, int) {
 	lang := m.lang()
+	note := func(t tone, s string, n int) []string {
+		return th.callout(t, wrapStyled(th.text(t), s, w-2, n), w)
+	}
 	var foot []string
 	switch {
 	case o.saving:
-		foot = []string{th.accent.Render(th.spinnerFrame(m.frame) + " " + tr(lang, mSaving))}
+		foot = []string{th.accent.Render(th.spinnerFrame(m.frame)) + " " + th.secondary.Render(tr(lang, mSaving))}
 	case o.err != nil && errors.Is(o.err, config.ErrConflict):
-		foot = wrapStyled(th.danger, tr(lang, mSaveConflict), w, 3)
+		foot = note(toneDanger, tr(lang, mSaveConflict), 3)
 	case o.err != nil:
-		foot = wrapStyled(th.danger, trf(lang, mSaveFailedFmt, disp(o.err.Error())), w, 3)
+		foot = note(toneDanger, trf(lang, mSaveFailedFmt, disp(o.err.Error())), 3)
 	case o.rejected:
-		foot = wrapStyled(th.warn, tr(lang, mReviewEnterRejected), w, 2)
+		foot = note(toneWarn, tr(lang, mReviewEnterRejected), 2)
 	case o.resign:
-		foot = wrapStyled(th.warn, tr(lang, mResignNote), w, 2)
+		foot = note(toneWarn, tr(lang, mResignNote), 2)
 	case m.st.HasRiskierChange():
-		foot = wrapStyled(th.danger, tr(lang, mReviewLooserNote), w, 2)
+		foot = note(toneDanger, tr(lang, mReviewLooserNote), 2)
 	default:
-		foot = wrapStyled(th.ok, tr(lang, mReviewStricterNote), w, 2)
+		foot = note(toneOK, tr(lang, mReviewStricterNote), 2)
 	}
 	return append([]string{""}, foot...), max(1, h-len(foot)-1)
 }
@@ -216,41 +244,59 @@ func (o *reviewOverlay) view(m Model, th theme, w, h int) (string, []string) {
 	return title, append(lines, foot...)
 }
 
-// changeLines renders each change as key, from -> to, and a risk label
-// with a "!" marker for looser changes. When re-signing a tampered config
-// the values come from the unverified file.
+// changeLines renders each change as key, from -> to, and a risk pill,
+// with a "!" marker in front of looser changes. A change too long for its
+// column moves under the key and wraps there in full: the review never
+// hides any part of a value it asks the user to approve (a tampered proxy
+// URL can put its real host at the very end). When re-signing a tampered
+// config the values come from the unverified file.
 func changeLines(th theme, lang config.Language, changes []config.Change, w int) []string {
 	keys := make([]string, len(changes))
 	whats := make([]string, len(changes))
+	plain := make([]string, len(changes))
 	keyW, whatW := 0, 0
 	for i, c := range changes {
 		keys[i] = disp(c.Key)
+		to := th.text(riskTone(c.Risk))
+		if c.Risk == config.Neutral {
+			to = th.plain
+		}
 		switch c.Kind {
 		case config.ChangeAdd:
-			whats[i] = "+ " + disp(c.To)
+			plain[i] = "+ " + disp(c.To)
+			whats[i] = to.Render(plain[i])
 		case config.ChangeRemove:
-			whats[i] = "- " + disp(c.From)
+			plain[i] = "- " + disp(c.From)
+			whats[i] = to.Render(plain[i])
 		default:
-			whats[i] = disp(c.From) + " -> " + disp(c.To)
+			plain[i] = disp(c.From) + " -> " + disp(c.To)
+			whats[i] = th.secondary.Render(disp(c.From)+" -> ") + to.Render(disp(c.To))
 		}
 		keyW = max(keyW, width(keys[i]))
 		whatW = max(whatW, width(whats[i]))
 	}
 	keyW = min(keyW, w/2)
-	labelW := max(width(tr(lang, mRiskLooser)), width(tr(lang, mRiskStricter)), width(tr(lang, mRiskNeutral)))
+	labelW := max(width(tr(lang, mRiskLooser)), width(tr(lang, mRiskStricter)), width(tr(lang, mRiskNeutral))) + 2
 	whatW = min(whatW, max(1, w-keyW-labelW-6))
 	out := make([]string, 0, len(changes))
 	for i, c := range changes {
 		mark, label := "  ", tr(lang, mRiskNeutral)
 		switch c.Risk {
 		case config.Looser:
-			mark, label = "! ", tr(lang, mRiskLooser)
+			mark, label = th.danger.Render("!")+" ", tr(lang, mRiskLooser)
 		case config.Stricter:
 			label = tr(lang, mRiskStricter)
 		}
-		style := th.risk(c.Risk)
-		line := style.Render(mark) + padRight(clip(keys[i], keyW), keyW) + "  " + padRight(clip(whats[i], whatW), whatW) + "  " + style.Render(label)
-		out = append(out, line)
+		pill := th.pill(riskTone(c.Risk), label)
+		if width(whats[i]) <= whatW {
+			out = append(out, mark+th.plain.Render(padRight(clip(keys[i], keyW), keyW))+"  "+padRight(whats[i], whatW)+"  "+pill)
+			continue
+		}
+		keyCol := keyW + 2 + whatW
+		out = append(out, mark+th.plain.Render(padRight(clip(keys[i], keyCol), keyCol))+"  "+pill)
+		for _, l := range wrap(plain[i], max(1, w-4)) {
+			out = append(out, "    "+th.plain.Render(l))
+		}
 	}
 	return out
 }
@@ -260,6 +306,7 @@ type quitOverlay struct{}
 
 func (o *quitOverlay) context(Model) keyCtx { return ctxQuit }
 func (o *quitOverlay) busy() bool           { return false }
+func (o *quitOverlay) tone(Model) tone      { return toneWarn }
 
 func (o *quitOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	switch {
@@ -272,7 +319,7 @@ func (o *quitOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (o *quitOverlay) view(m Model, th theme, w, _ int) (string, []string) {
-	return tr(m.lang(), mQuitTitle), wrapStyled(th.warn, trf(m.lang(), mQuitDiscardFmt, len(m.st.Diff())), w, 2)
+	return tr(m.lang(), mQuitTitle), th.callout(toneWarn, wrapStyled(th.warn, trf(m.lang(), mQuitDiscardFmt, len(m.st.Diff())), w-2, 2), w)
 }
 
 // logoutOverlay confirms deleting the stored credentials.
@@ -282,6 +329,8 @@ type logoutOverlay struct {
 }
 
 func (o *logoutOverlay) busy() bool { return o.pending }
+
+func (o *logoutOverlay) tone(Model) tone { return toneWarn }
 
 func (o *logoutOverlay) context(Model) keyCtx {
 	if o.pending {
@@ -307,13 +356,13 @@ func (o *logoutOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 
 func (o *logoutOverlay) view(m Model, th theme, w, _ int) (string, []string) {
 	lang := m.lang()
-	lines := wrap(trf(lang, mLogoutConfirmFmt, disp(m.acct.acct.Username)), w)
+	lines := wrapStyled(th.plain, trf(lang, mLogoutConfirmFmt, disp(m.acct.acct.Username)), w, 4)
 	switch {
 	case o.pending:
-		lines = append(lines, "", th.accent.Render(th.spinnerFrame(m.frame)+" "+tr(lang, mLoggingOut)))
+		lines = append(lines, "", th.accent.Render(th.spinnerFrame(m.frame))+" "+th.secondary.Render(tr(lang, mLoggingOut)))
 	case o.err != nil:
 		lines = append(lines, "")
-		lines = append(lines, wrapStyled(th.danger, trf(lang, mLogoutErrFmt, disp(o.err.Error())), w, 2)...)
+		lines = append(lines, th.callout(toneDanger, wrapStyled(th.danger, trf(lang, mLogoutErrFmt, disp(o.err.Error())), w-2, 2), w)...)
 	}
 	return tr(lang, mLogoutTitle), lines
 }

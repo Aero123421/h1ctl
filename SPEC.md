@@ -192,15 +192,15 @@ Built with **Bubble Tea v2** (`charm.land/bubbletea/v2`), **Lip Gloss v2** (`cha
 4. **Always visible key hints**: Footer shows 5–6 context-appropriate keys; `?` opens full help overlay. Generated from a single keybinding definition shared with README docs.
 5. **Non-blocking startup**: Render immediately; run keychain/API/program-list checks asynchronously via `tea.Cmd` with spinners.
 6. **Helpful feedback on disabled actions**: Trying `←→` on a human-only tool shows a brief status message explaining why.
-7. **Strict non-goals**: No nested modals, no color-only indicators, no emoji, no Ctrl shortcuts other than `Ctrl+C`.
+7. **Strict non-goals**: No nested modals, no color-only indicators (an active value is a bold, filled pill, never a hue change alone), no emoji, no Ctrl shortcuts other than `Ctrl+C`.
 
 ### Screens (3 Tabs)
 1. **Permissions (`1`)**:
-   - Top header bar: `h1ctl`, `@username`, signature status (`signed` / red `TAMPERED`), mode, `N unsaved`.
-   - Global rows: `Mode` (`[normal] read-only stopped`), `Programs` (`all [listed: N]` + `enter: edit` with async-fetched program handle suggestions).
+   - Top header bar: the `h1ctl` badge, `@username`, signature pill (`signed` / red `TAMPERED`), enforced mode, `N unsaved`. At `>=100` cols the tabs sit on the same bar; narrower terminals show them on a second line above a hairline.
+   - Global rows: `Mode` (`normal` / `read-only` / `stopped`), `Programs` (`all` / `listed (N)` + `enter: edit` with async-fetched program handle suggestions).
    - Grouped tools: `PUBLIC READ`, `PRIVATE READ`, `DRAFTS`, `DESTRUCTIVE`, `HUMAN ONLY`.
-   - Values ordered loose -> strict (`allow` `ask` `deny`), active choice bracketed `[allow]`, unsaved row marked `* changed`.
-   - Bottom 2-line detail bar (or right-side detail panel when terminal width >= 100 cols) showing tool description and security impact.
+   - Values ordered loose -> strict (`allow` `ask` `deny`), the active choice a tinted pill (bracketed `[allow]` with `NO_COLOR`), unsaved row marked `* changed`. The selected row keeps these colors behind a `▎` accent bar (`>` in ASCII or `NO_COLOR`).
+   - Bottom 3-line detail bar (or a right-side detail card when terminal width >= 100 cols) showing tool description and security impact; the card adds the endpoint, category, default, hourly cap and saved vs staged values.
    - Presets (`p`): `Read-only`, `Drafts allowed (ask)`, `Ask everything` (staged, not immediately saved).
 2. **Log (`2`)**:
    - Reverse-chronological audit entries.
@@ -228,14 +228,14 @@ Built with **Bubble Tea v2** (`charm.land/bubbletea/v2`), **Lip Gloss v2** (`cha
 ### Save Summary, Inline Approval & First-Run Wizard
 - **Post-exit summary**: Prints 1 concise line to normal stdout/stderr after saving (e.g., `Saved 2 changes: reports.get ask->allow, ...`), sanitized (Strict) because it quotes config values.
 - **Inline Approval Prompt (`h1ctl needs your OK`)**: Non-alt-screen inline prompt showing tool, program, input summary (`v` to inspect full input), effect; flushes pre-typed input; default/Enter = cancel; `y` = run; human-only tools display title/program/severity and ignore `y` for 1 second. Line breaks and tabs inside values are escaped, long values are wrapped by h1ctl at the terminal's width with every continuation indented to the value column (so neither escapes nor terminal soft-wrapping can forge a row), and labels are padded by terminal display width, so Japanese labels align. A broken stdout pipe is reported (SIGPIPE is ignored), never a silent death. The `v` view frames the full input between `--- full input (sanitized) ---` and `--- end of input ---` markers and prefixes each of its lines with `| `.
-- **First-Run 3-Step Wizard**: `1/3 Login` (masked token showing last 4 chars after paste, live API check, clear 401 guidance including Customer API token pitfall) -> `2/3 Choose Preset` (recommended marked) -> `3/3 Done` (`CLAUDE.md` snippet with `c` to copy). `Esc` navigates back.
+- **First-Run 3-Step Wizard**: `1 Login` (masked token showing last 4 chars after paste, live API check, clear 401 guidance including Customer API token pitfall) -> `2 Choose preset` (recommended marked) -> `3 Done` (`CLAUDE.md` snippet with `c` to copy). A stepper shows the steps; `Esc` navigates back.
 
 ### Visual & Cross-Platform Accessibility
-- Triple encoding: text + bracket shape + color (`NO_COLOR` fully supported).
+- Triple encoding: text + shape + color. With color, states are bold tinted pills and the selection an accent bar; with `NO_COLOR` (fully supported, zero color escape sequences) the same states show as `[brackets]` and a `>` marker.
 - Adapts to light/dark terminal backgrounds.
 - Fully usable at `80×24`; wide detail pane activates at `>=100` cols. Below `50×14` the screen only asks for a larger terminal, and every key, paste and mouse event is ignored except `Ctrl+C` (and `q` when nothing is staged), so no hidden screen can be edited or saved.
 - Every string the TUI did not write itself (config values from a verified or unverified file, the trust problem, audit log fields, backend errors, account and program names, the post-exit summary) is escaped at render time with Strict single-line sanitization, so it can neither emit terminal control sequences nor forge a row; the model keeps the raw values for editing and saving.
-- No East Asian ambiguous-width glyphs (`○`, `●`, `※`, etc.) in aligned columns; auto-detects or falls back to ASCII borders cleanly.
+- No East Asian ambiguous-width glyphs (`○`, `●`, `※`, etc.) in text or value columns. Box drawing, hairlines and the `▎` accent bar are ambiguous-width, so `borders: auto` uses them on any UTF-8 terminal, Japanese included, and falls back to pure ASCII on a non-UTF-8 locale, the Linux console, a dumb or unknown terminal, or when `RUNEWIDTH_EASTASIAN=1` says ambiguous runes are two cells wide.
 
 ## 8. Testing, CI & OSS Quality Bar
 

@@ -243,5 +243,5 @@ func (f field) render(th theme, focused bool, w int) string {
 	if width(v)+len(cursor) > w {
 		v = ansi.TruncateLeft(v, width(v)+len(cursor)-w, "")
 	}
-	return th.accent.Render(v + cursor)
+	return th.title.Render(v) + th.accent.Render(cursor)
 }

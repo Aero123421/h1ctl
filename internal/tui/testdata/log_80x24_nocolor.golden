@@ -1,24 +1,24 @@
-h1ctl  @alice  signed  mode: normal
- 1 Permissions   [2 Log]   3 Settings 
-────────────────────────────────────────────────────────────────────────────────
-Audit log: all entries
-chain verified (6 entries)
-  Time            Tool               Program     Decision              Outcome
-> 12-04 19:15:02  intents.submit     acme        approval_required...  blocked  
-  12-04 19:14:40  reports.get        acme        approved              ok
-  12-04 18:58:11  intents.delete     acme        deny (denied_by_p...  blocked
-  12-04 18:40:00  scopes.list        acme        allow                 ok
-  12-04 07:01:30  config.save        -           none                  ok
-  12-04 07:00:00  programs.list      -           allow                 error
-
-
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────
-#6 2026-12-04 19:15:02 JST approval_required (human_only) exit 3 42 ms
-enter: show intents.submit in Permissions
-────────────────────────────────────────────────────────────────────────────────
-↑↓ move   f blocked only   enter show tool   tab screens   ? help   q quit
-entry 1 of 6
+ h1ctl                                         @alice  [signed]  mode: [normal] 
+  1 Permissions  [2 Log]  3 Settings 
+ ──────────────────────────────────────────────────────────────────────────────
+ Audit log  [all entries]                          [chain verified (6 entries)]
+ 
+   Time            Tool               Program     Decision          Outcome
+ ──────────────────────────────────────────────────────────────────────────────
+ > 12-04 19:15:02  intents.submit     acme        [approval_req...  [blocked]  
+   12-04 19:14:40  reports.get        acme        [approved]        [ok]
+   12-04 18:58:11  intents.delete     acme        [deny] denied...  [blocked]
+   12-04 18:40:00  scopes.list        acme        [allow]           [ok]
+   12-04 07:01:30  config.save        -           [none]            [ok]
+   12-04 07:00:00  programs.list      -           [allow]           [error]
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ ▎ #6 2026-12-04 19:15:02 JST approval_required (human_only) exit 3 42 ms      
+ ▎ enter: show intents.submit in Permissions                                   
+                                                                   entry 1 of 6
+ ↑↓ move   f blocked only   enter show tool   tab screens   ? help   q quit

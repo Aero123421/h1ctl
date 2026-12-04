@@ -1,24 +1,24 @@
-h1ctl  @alice  改ざん検知  モード: 全ツール停止  未保存 3 件
-改ざん検知: 設定をリセット (r) するか再署名 (s) するまで、すべてのツールがブロッ
-クされます (終了コード 7)。
-理由: the config file's signature does not match; it was edited outside h1ctl...
-[1 権限]   2 ログ    3 設定 
---------------------------------------------------------------------------------
-> モード             [normal]  read-only   stopped                              
-  プログラム         [all]  listed (1)    enter: 編集  * 変更
+  h1ctl             @alice   改ざん検知   モード:  全ツール停止    未保存 3 件  
+  1 権限   2 ログ   3 設定 
+ ──────────────────────────────────────────────────────────────────────────────
+ ▎ 改ざん検知: 設定をリセット (r) するか再署名 (s) するまで、すべてのツールがブ
+ ▎ ロックされます (終了コード 7)。                                             
+ ▎ 理由: the config file's signature does not match; it was edited outside h...
 
-  公開情報の読み取り
-  programs.list      [allow]  ask     deny   
-  programs.get       [allow]  ask     deny   
-  scopes.list        [allow]  ask     deny   
-  scopes.exclusions  [allow]  ask     deny   
-  weaknesses.list    [allow]  ask     deny   
-  hacktivity.search  [allow]  ask     deny   
-
-  非公開情報の読み取り
---------------------------------------------------------------------------------
-全体の切り替え。normal: ツールごとの権限に従う。read-only: 書き込み系ツールをす
-べて拒否。stopped: 緊急停止、すべてのツールを拒否。
---------------------------------------------------------------------------------
-j/k 移動   h/l 変更   r リセット   s 再署名   u 取り消し   ? ヘルプ
-1-12 行 / 全 32 行
+ ▎ モード              normal   read-only   stopped                            
+   プログラム          all   listed (1)   enter: 編集  * 変更
+ 
+   公開情報の読み取り ─────────────────────────────────────────────────────────
+   programs.list       allow   ask     deny   
+   programs.get        allow   ask     deny   
+   scopes.list         allow   ask     deny   
+   scopes.exclusions   allow   ask     deny   
+   weaknesses.list     allow   ask     deny   
+   hacktivity.search   allow   ask     deny   
+ 
+ 
+ ▎ 全体の切り替え。normal: ツールごとの権限に従う。read-only: 書き込み系ツール 
+ ▎ をすべて拒否。stopped: 緊急停止、すべてのツールを拒否。                     
+ ▎ 右へ動かすと厳しくなり enter で保存できます。左へ動かす変更は y が必要です。
+                                                             1-11 行 / 全 32 行
+  ↑↓  移動   ←→  変更   r  リセット   s  再署名   u  取り消し   ?  ヘルプ

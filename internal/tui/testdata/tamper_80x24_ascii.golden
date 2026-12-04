@@ -1,24 +1,24 @@
-h1ctl  @alice  TAMPERED  mode: all tools blocked  3 unsaved
-TAMPERED: every tool is blocked (exit code 7) until you reset (r) or re-sign (s)
-the config.
-Reason: the config file's signature does not match; it was edited outside h1c...
-[1 Permissions]   2 Log    3 Settings 
---------------------------------------------------------------------------------
-> Mode               [normal]  read-only   stopped                              
-  Programs           [all]  listed (1)    enter: edit  * changed
+  h1ctl              @alice   TAMPERED   mode:  all tools blocked    3 unsaved  
+  1 Permissions   2 Log   3 Settings 
+ ------------------------------------------------------------------------------
+ | TAMPERED: every tool is blocked (exit code 7) until you reset (r) or re-sign
+ | (s) the config.                                                             
+ | Reason: the config file's signature does not match; it was edited outside...
 
-  PUBLIC READ
-  programs.list      [allow]  ask     deny   
-  programs.get       [allow]  ask     deny   
-  scopes.list        [allow]  ask     deny   
-  scopes.exclusions  [allow]  ask     deny   
-  weaknesses.list    [allow]  ask     deny   
-  hacktivity.search  [allow]  ask     deny   
-
-  PRIVATE READ
---------------------------------------------------------------------------------
-Global switch. normal: per-tool permissions apply. read-only: every write tool
-is denied. stopped: kill switch, every tool is denied.
---------------------------------------------------------------------------------
-j/k move   h/l change   r reset   s re-sign   u undo   ? help
-rows 1-12 of 32
+ > Mode                normal   read-only   stopped                            
+   Programs            all   listed (1)   enter: edit  * changed
+ 
+   PUBLIC READ ----------------------------------------------------------------
+   programs.list       allow   ask     deny   
+   programs.get        allow   ask     deny   
+   scopes.list         allow   ask     deny   
+   scopes.exclusions   allow   ask     deny   
+   weaknesses.list     allow   ask     deny   
+   hacktivity.search   allow   ask     deny   
+ 
+ 
+ | Global switch. normal: per-tool permissions apply. read-only: every write   
+ | tool is denied. stopped: kill switch, every tool is denied.                 
+ | Moving right is stricter and saves with enter; moving left needs y.         
+                                                                rows 1-11 of 32
+  j/k  move   h/l  change   r  reset   s  re-sign   u  undo   ?  help
