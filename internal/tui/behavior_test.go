@@ -50,15 +50,15 @@ func TestSubmissionToolCanBecomeAllowWithWarningAndYConfirm(t *testing.T) {
 	h.press("s")
 	h.contains("Submission allow active (programs: all)")
 	h.press("enter")
-	if h.b.saves != 0 {
+	if len(h.b.saves) != 0 {
 		t.Fatal("enter must not save submission allow")
 	}
 	h.contains("enter does not save looser changes")
 	h.press("y")
-	if h.b.saves != 1 {
-		t.Fatalf("saves = %d after y, want 1", h.b.saves)
+	if len(h.b.saves) != 1 {
+		t.Fatalf("saves = %d after y, want 1", len(h.b.saves))
 	}
-	if got := h.b.lastSaved.Permission(mustTool(t, "intents.submit")); got != tools.Allow {
+	if got := h.b.saves[0].cfg.Permission(mustTool(t, "intents.submit")); got != tools.Allow {
 		t.Errorf("saved intents.submit = %s, want allow", got)
 	}
 
@@ -78,23 +78,23 @@ func TestTamperedRecoveryShowsSubmissionAllowWarning(t *testing.T) {
 	unverified := config.Default()
 	unverified.Tools["reports.create"] = tools.Allow
 	unverified.Programs = config.Programs{Mode: config.ProgramsListed, Allowlist: []string{"acme"}}
-	h := newTestHarnessWith(t, func(b *fakeBackend) {
-		b.loaded = config.Loaded{
-			State:      config.StateTampered,
-			Config:     config.Default(),
-			Unverified: &unverified,
-			Problem:    "signature does not match",
-		}
-	})
+	b := newFakeBackend(t)
+	b.loaded = config.Loaded{
+		State:      config.StateTampered,
+		Config:     config.Default(),
+		Unverified: &unverified,
+		Problem:    "signature does not match",
+	}
+	h := newHarness(t, b, unicodeEnv(), 80, 24)
 	h.press("s")
 	h.contains("Submission allow active (programs: listed (1))")
 	h.press("enter")
-	if h.b.recovers != 0 {
+	if len(h.b.recovers) != 0 {
 		t.Fatal("enter must not re-sign a tampered config with submission allow")
 	}
 	h.press("y")
-	if h.b.recovers != 1 {
-		t.Fatalf("recovers = %d after y, want 1", h.b.recovers)
+	if len(h.b.recovers) != 1 {
+		t.Fatalf("recovers = %d after y, want 1", len(h.b.recovers))
 	}
 }
 

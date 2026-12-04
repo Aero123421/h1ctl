@@ -299,7 +299,7 @@ func TestSubmissionToolsConfiguredAllow(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(h.dir, "config.json"), []byte(`{"bad":true}`), 0o600)
 		h.stdin = goodBody
 		r = h.run("reports", "create", "--file", "-")
-		wantCode(t, r, ExitTampered, "config_tampered")
+		wantCode(t, r, ExitTamper, "config_tampered")
 	})
 }
 
