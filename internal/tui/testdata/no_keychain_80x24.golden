@@ -1,0 +1,24 @@
+h1ctl  @ci-bot  no keychain  mode: read-only (forced)
+OS keychain unavailable: running read-only with defaults; settings cannot be
+saved.
+Reason: the OS keychain is unavailable: no secret service
+[1 Permissions]   2 Log    3 Settings 
+────────────────────────────────────────────────────────────────────────────────
+> Mode               [normal]  read-only   stopped                              
+  Programs           [all]  listed (0)    enter: edit
+
+  PUBLIC READ
+  programs.list      [allow]  ask     deny   
+  programs.get       [allow]  ask     deny   
+  scopes.list        [allow]  ask     deny   
+  scopes.exclusions  [allow]  ask     deny   
+  weaknesses.list    [allow]  ask     deny   
+  hacktivity.search  [allow]  ask     deny   
+
+  PRIVATE READ
+────────────────────────────────────────────────────────────────────────────────
+Global switch. normal: per-tool permissions apply. read-only: every write tool
+is denied. stopped: kill switch, every tool is denied.
+────────────────────────────────────────────────────────────────────────────────
+↑↓ move   ←→ change   / filter   p presets   s save   ? help
+rows 1-12 of 32

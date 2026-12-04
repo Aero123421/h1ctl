@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal
+[1 Permissions]   2 Log    3 Settings 
+────────────────────────────────────────────────────────────────────────────────
+/ Filter: intents_
+  PRIVATE READ
+> intents.list        allow  [ask]    deny                                      
+  intents.get         allow  [ask]    deny   
+
+  DRAFTS
+  intents.create      allow  [ask]    deny   
+  intents.update      allow  [ask]    deny   
+  intents.attach      allow  [ask]    deny   
+
+  DESTRUCTIVE
+  intents.delete      allow   ask    [deny]  
+  intents.detach      allow   ask    [deny]  
+
+  HUMAN ONLY
+────────────────────────────────────────────────────────────────────────────────
+List your draft report intents.
+Risk: Lists your draft report intents, which may describe unpatched vulnerabi...
+────────────────────────────────────────────────────────────────────────────────
+↑↓ move   enter keep filter   esc clear
+rows 1-14 of 15

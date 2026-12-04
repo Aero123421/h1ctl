@@ -1,0 +1,40 @@
+h1ctl  @alice  signed  mode: normal  2 unsaved
+[1 Permissions]   2 Log    3 Settings 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Mode               [normal]  read-only   stopped                 │ intents.create
+  Programs           [all]  listed (1)    enter: edit              │ 
+                                                                   │ Category    Drafts
+  PUBLIC READ                                                      │ Request
+  programs.list      [allow]  ask     deny                         │ POST /v1/hackers/report_intents
+  programs.get       [allow]  ask     deny                         │ Default     ask
+  scopes.list        [allow]  ask     deny                         │ Hourly cap  60 calls
+  scopes.exclusions  [allow]  ask     deny                         │ Saved       ask
+  weaknesses.list    [allow]  ask     deny                         │ Staged      deny  * changed
+  hacktivity.search  [allow]  ask     deny                         │ 
+                                                                   │ Create a draft report intent for a program with
+  PRIVATE READ                                                     │ Report Assistant.
+  reports.list        allow  [ask]    deny                         │ 
+  reports.get        [allow]  ask     deny     * changed           │ Risk: Creates a draft report intent on HackerOne.
+  intents.list        allow  [ask]    deny                         │ Nothing is submitted to the program.
+  intents.get         allow  [ask]    deny                         │ 
+  payments.balance    allow  [ask]    deny                         │ 
+  payments.earnings   allow  [ask]    deny                         │ 
+  payments.payouts    allow  [ask]    deny                         │ 
+                                                                   │ 
+  DRAFTS                                                           │ 
+> intents.create      allow   ask    [deny]    * changed           │ 
+  intents.update      allow  [ask]    deny                         │ 
+  intents.attach      allow  [ask]    deny                         │ 
+                                                                   │ 
+  DESTRUCTIVE                                                      │ 
+  intents.delete      allow   ask    [deny]                        │ 
+  intents.detach      allow   ask    [deny]                        │ 
+                                                                   │ 
+  HUMAN ONLY                                                       │ 
+  intents.submit      -      [ask]    deny   human-only            │ 
+  reports.create      -      [ask]    deny   human-only            │ 
+                                                                   │ 
+                                                                   │ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+↑↓ move   ←→ change   / filter   p presets   s save   ? help
+

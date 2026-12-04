@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal
+ 1 Permissions    2 Log   [3 Settings]
+--------------------------------------------------------------------------------
+  ACCOUNT
+  Account           @alice (keychain)
+> Log in            enter: open                                                 
+  Log out           enter: open
+  Test connection   enter: run
+
+  OUTPUT
+  Sanitization       standard  [strict] 
+  Max field length   1000   2000   4000  [8000]  16000   32000  
+
+  SAFETY
+  Attachment dirs   ./evidence  enter: edit
+  Proxy             none  enter: edit
+
+  DISPLAY
+--------------------------------------------------------------------------------
+Store a HackerOne Hacker API token in the OS keychain. h1ctl checks it with
+HackerOne first.
+--------------------------------------------------------------------------------
+j/k move   h/l change   enter open   s save   u undo   ? help
+rows 1-15 of 18

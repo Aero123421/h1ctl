@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal  2 unsaved
+[1 Permissions]   2 Log    3 Settings 
+────────────────────────────────────────────────────────────────────────────────
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+   ╭────────────────────────────────────────────────────────────────────────╮   
+   │ Review 2 changes                                                       │   
+   │                                                                        │   
+   │ ! reports.get       ask -> allow  LOOSER                               │   
+   │   payments.payouts  ask -> deny   stricter                             │   
+   │                                                                        │   
+   │ Includes LOOSER changes (!): only y saves.                             │   
+   ╰────────────────────────────────────────────────────────────────────────╯   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+────────────────────────────────────────────────────────────────────────────────
+↑↓ scroll   y save   esc keep editing
+

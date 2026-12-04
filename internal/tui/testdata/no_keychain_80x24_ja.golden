@@ -1,0 +1,24 @@
+h1ctl  @ci-bot  キーチェーンなし  モード: read-only (強制)
+OS キーチェーンを利用できません: 既定値の読み取り専用で動作中のため、設定を保存
+できません。
+理由: the OS keychain is unavailable: no secret service
+[1 権限]   2 ログ    3 設定 
+--------------------------------------------------------------------------------
+> モード             [normal]  read-only   stopped                              
+  プログラム         [all]  listed (0)    enter: 編集
+
+  公開情報の読み取り
+  programs.list      [allow]  ask     deny   
+  programs.get       [allow]  ask     deny   
+  scopes.list        [allow]  ask     deny   
+  scopes.exclusions  [allow]  ask     deny   
+  weaknesses.list    [allow]  ask     deny   
+  hacktivity.search  [allow]  ask     deny   
+
+  非公開情報の読み取り
+--------------------------------------------------------------------------------
+全体の切り替え。normal: ツールごとの権限に従う。read-only: 書き込み系ツールをす
+べて拒否。stopped: 緊急停止、すべてのツールを拒否。
+--------------------------------------------------------------------------------
+j/k 移動   h/l 変更   / 絞り込み   p プリセット   s 保存   ? ヘルプ
+1-12 行 / 全 32 行

@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal
+[1 Permissions]   2 Log    3 Settings 
+────────────────────────────────────────────────────────────────────────────────
+   ╭────────────────────────────────────────────────────────────────────────╮   
+   │ Keys                                                                   │   
+   │                                                                        │   
+   │ Move                                               ↑↓ j/k              │   
+   │ Change value                                       ←→ h/l              │   
+   │ Switch screen                                      tab 1 2 3           │   
+   │ Live filter (Permissions)                          /                   │   
+   │ Open / confirm (saves stricter-only changes)       enter               │   
+   │ Save (review the diff first)                       s                   │   
+   │ Undo last staged change                            u                   │   
+   │ Presets                                            p                   │   
+   │ Full help                                          ?                   │   
+   │ Back / close overlay / clear filter                esc                 │   
+   │ Quit (asks first if there are unsaved changes)     q                   │   
+   │ Quit now (press twice to discard unsaved changes)  ctrl+c              │   
+   │ Log: show blocked entries only                     f                   │   
+   │ 1-13 of 16                                                             │   
+   ╰────────────────────────────────────────────────────────────────────────╯   
+────────────────────────────────────────────────────────────────────────────────
+↑↓ scroll   esc close
+

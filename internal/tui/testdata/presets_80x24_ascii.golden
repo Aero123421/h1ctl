@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal
+[1 Permissions]   2 Log    3 Settings 
+--------------------------------------------------------------------------------
+                                                                                
+   +------------------------------------------------------------------------+   
+   | Presets                                                                |   
+   |                                                                        |   
+   |   Read-only                                                            |   
+   |     Public data is allowed, private data asks first, every write is    |   
+   |     denied.                                                            |   
+   | > Drafts allowed (ask) (recommended)                                   |   
+   |     Public data is allowed; private data and drafts ask first; deletes |   
+   |     are denied; submitting always needs you.                           |   
+   |   Ask everything                                                       |   
+   |     Every tool asks for your approval in a terminal before it runs.    |   
+   |                                                                        |   
+   | A preset sets tool permissions only. Nothing is saved until you press  |   
+   | s.                                                                     |   
+   +------------------------------------------------------------------------+   
+                                                                                
+                                                                                
+--------------------------------------------------------------------------------
+j/k move   enter apply   esc close
+

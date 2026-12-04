@@ -1,0 +1,24 @@
+h1ctl  @alice  署名済み  モード: normal  未保存 2 件
+[1 権限]   2 ログ    3 設定 
+--------------------------------------------------------------------------------
+  scopes.exclusions  [allow]  ask     deny   
+  weaknesses.list    [allow]  ask     deny   
+  hacktivity.search  [allow]  ask     deny   
+
+  非公開情報の読み取り
+  reports.list        allow  [ask]    deny   
+  reports.get        [allow]  ask     deny     * 変更
+  intents.list        allow  [ask]    deny   
+  intents.get         allow  [ask]    deny   
+  payments.balance    allow  [ask]    deny   
+  payments.earnings   allow  [ask]    deny   
+  payments.payouts    allow  [ask]    deny   
+
+  下書き
+> intents.create      allow   ask    [deny]    * 変更                           
+--------------------------------------------------------------------------------
+Report Assistant を使ってプログラム向けの下書きレポートインテントを作成します。
+リスク: HackerOne 上に下書きを作成します。プログラムへの提出は行われません。
+--------------------------------------------------------------------------------
+j/k 移動   h/l 変更   / 絞り込み   p プリセット   s 保存   ? ヘルプ
+8-22 行 / 全 32 行

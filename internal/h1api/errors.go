@@ -1,0 +1,182 @@
+package h1api
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ErrorKind classifies a failed API call so callers can choose an exit code
+// and guidance without parsing messages.
+type ErrorKind int
+
+// Error kinds.
+const (
+	KindNetwork     ErrorKind = iota + 1 // DNS, TLS, timeouts, connection resets
+	KindAuth                             // 401
+	KindForbidden                        // 403
+	KindNotFound                         // 404
+	KindInvalid                          // 400, 406, 409, 422
+	KindRateLimited                      // 429 after retries are exhausted, or asking to wait past MaxRetryWait
+	KindServer                           // 5xx
+	KindTooLarge                         // response body over 10 MiB
+	KindProtocol                         // redirect refused, malformed/unexpected response, other statuses
+)
+
+var kindNames = map[ErrorKind]string{
+	KindNetwork:     "network",
+	KindAuth:        "auth",
+	KindForbidden:   "forbidden",
+	KindNotFound:    "not_found",
+	KindInvalid:     "invalid",
+	KindRateLimited: "rate_limited",
+	KindServer:      "server",
+	KindTooLarge:    "too_large",
+	KindProtocol:    "protocol",
+}
+
+// String returns the stable machine name of the kind, e.g. "not_found".
+func (k ErrorKind) String() string {
+	if name, ok := kindNames[k]; ok {
+		return name
+	}
+	return fmt.Sprintf("kind(%d)", int(k))
+}
+
+// Hints are h1ctl's own guidance, so they are trusted plain ASCII.
+const hintAuth = "HackerOne rejected the credentials. The username must be the API token identifier, " +
+	"not your email address or account name. Create a Hacker API token at " +
+	"https://hackerone.com/settings/api_token/edit. Tokens created for an organization (Customer API) " +
+	"do not work with the Hacker API. Then run `h1ctl auth login` again."
+
+var kindHints = map[ErrorKind]string{
+	KindNetwork: "Could not reach api.hackerone.com. Check your network connection and the proxy set in " +
+		"h1ctl config (HTTP_PROXY and HTTPS_PROXY are ignored).",
+	KindAuth: hintAuth,
+	KindForbidden: "The token may not have access to this program or resource, or the program " +
+		"does not allow API access.",
+	KindNotFound:    "Nothing was found. Check the program handle or ID.",
+	KindInvalid:     "HackerOne rejected the request content; see the details.",
+	KindRateLimited: "HackerOne's rate limit was hit. Wait a while and retry later.",
+	KindServer:      "HackerOne had a server error. Try again later.",
+	KindTooLarge:    "The response is larger than h1ctl's 10 MiB limit. Request fewer items with --page-size.",
+	KindProtocol:    "HackerOne sent an unexpected response.",
+}
+
+const hintRedirect = "h1ctl never follows redirects, so your credentials cannot reach another host. " +
+	"A proxy or network device may be intercepting traffic to api.hackerone.com."
+
+// statusKinds maps the documented error statuses; anything else is
+// classified by statusKind.
+var statusKinds = map[int]ErrorKind{
+	http.StatusBadRequest:          KindInvalid,
+	http.StatusUnauthorized:        KindAuth,
+	http.StatusForbidden:           KindForbidden,
+	http.StatusNotFound:            KindNotFound,
+	http.StatusNotAcceptable:       KindInvalid,
+	http.StatusConflict:            KindInvalid,
+	http.StatusUnprocessableEntity: KindInvalid,
+	http.StatusTooManyRequests:     KindRateLimited,
+}
+
+func statusKind(status int) ErrorKind {
+	if k, ok := statusKinds[status]; ok {
+		return k
+	}
+	if status >= 500 && status <= 599 {
+		return KindServer
+	}
+	return KindProtocol
+}
+
+// APIError describes a failed HackerOne API call.
+type APIError struct {
+	Kind   ErrorKind
+	Status int // 0 for network errors
+	Method string
+	Path   string // request path, never including credentials
+	// Details are the "title"/"detail" strings of HackerOne's error document.
+	// They are UNTRUSTED third-party text: sanitize before display. Error()
+	// never includes them for that reason.
+	Details []string
+	Hint    string // h1ctl's own guidance (trusted, plain ASCII)
+	Err     error  // underlying cause, if any
+	// RetryAfter is the wait the final 429's Retry-After header asked for,
+	// or 0 when it named none. Only KindRateLimited sets it.
+	RetryAfter time.Duration
+}
+
+// Error describes the failure without the untrusted Details.
+func (e *APIError) Error() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s: %s", e.Method, e.Path, e.Kind)
+	if e.Status != 0 {
+		fmt.Fprintf(&b, " (HTTP %d)", e.Status)
+	}
+	if e.Err != nil {
+		fmt.Fprintf(&b, ": %v", e.Err)
+	}
+	return b.String()
+}
+
+// Unwrap returns the underlying cause.
+func (e *APIError) Unwrap() error { return e.Err }
+
+func newAPIError(kind ErrorKind, p *plan, status int, err error) *APIError {
+	return &APIError{
+		Kind:   kind,
+		Status: status,
+		Method: p.tool.Method,
+		Path:   p.path,
+		Hint:   kindHints[kind],
+		Err:    err,
+	}
+}
+
+// errorDetails extracts the messages of a {"errors":[{"title":..,"detail":..}]}
+// document. Anything that is not such a document yields no details: the
+// status code alone still classifies the error.
+func errorDetails(body []byte) []string {
+	var doc struct {
+		Errors []struct {
+			Title  json.RawMessage `json:"title"`
+			Detail json.RawMessage `json:"detail"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return nil
+	}
+	var details []string
+	for _, e := range doc.Errors {
+		parts := make([]string, 0, 2)
+		for _, raw := range []json.RawMessage{e.Title, e.Detail} {
+			if s := renderDetail(raw); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		if len(parts) > 0 {
+			details = append(details, strings.Join(parts, ": "))
+		}
+	}
+	return details
+}
+
+// renderDetail returns a JSON string's value, or any other non-null value as
+// compact JSON (HackerOne sometimes sends "detail" as an object).
+func renderDetail(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var buf bytes.Buffer
+	if json.Compact(&buf, raw) != nil {
+		return ""
+	}
+	return buf.String()
+}

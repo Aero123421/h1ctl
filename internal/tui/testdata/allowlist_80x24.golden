@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal
+[1 Permissions]   2 Log    3 Settings 
+────────────────────────────────────────────────────────────────────────────────
+                                                                                
+                                                                                
+                                                                                
+   ╭────────────────────────────────────────────────────────────────────────╮   
+   │ Program allowlist (1)                                                  │   
+   │                                                                        │   
+   │ Add or filter: _                                                       │   
+   │                                                                        │   
+   │ > [x] acme                                                             │   
+   │   [ ] example  Example Inc                                             │   
+   │                                                                        │   
+   │ Programs is set to all: the allowlist applies once you switch it to    │   
+   │ listed.                                                                │   
+   ╰────────────────────────────────────────────────────────────────────────╯   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+────────────────────────────────────────────────────────────────────────────────
+↑↓ move   enter add/remove   esc close
+

@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal
+[1 Permissions]   2 Log    3 Settings 
+--------------------------------------------------------------------------------
+> Mode               [normal]  read-only   stopped                              
+  Programs           [all]  listed (1)    enter: edit
+
+  PUBLIC READ
+  programs.list      [allow]  ask     deny   
+  programs.get       [allow]  ask     deny   
+  scopes.list        [allow]  ask     deny   
+  scopes.exclusions  [allow]  ask     deny   
+  weaknesses.list    [allow]  ask     deny   
+  hacktivity.search  [allow]  ask     deny   
+
+  PRIVATE READ
+  reports.list        allow  [ask]    deny   
+  reports.get         allow  [ask]    deny   
+  intents.list        allow  [ask]    deny   
+--------------------------------------------------------------------------------
+Global switch. normal: per-tool permissions apply. read-only: every write tool
+is denied. stopped: kill switch, every tool is denied.
+--------------------------------------------------------------------------------
+j/k move   h/l change   / filter   p presets   s save   ? help
+rows 1-15 of 32

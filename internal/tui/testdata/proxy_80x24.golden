@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal
+ 1 Permissions    2 Log   [3 Settings]
+────────────────────────────────────────────────────────────────────────────────
+                                                                                
+                                                                                
+                                                                                
+   ╭────────────────────────────────────────────────────────────────────────╮   
+   │ Proxy                                                                  │   
+   │                                                                        │   
+   │ Proxy URL: ftp://proxy_                                                │   
+   │ Not a usable proxy URL: unsupported proxy scheme "ftp" (want http,     │   
+   │ https or socks5)                                                       │   
+   │                                                                        │   
+   │ HTTP_PROXY and HTTPS_PROXY are always ignored: this is the only proxy  │   
+   │ h1ctl ever uses.                                                       │   
+   │ Leave it empty for a direct connection.                                │   
+   │ Formats: http://host:port, https://host:port or socks5://host:port     │   
+   ╰────────────────────────────────────────────────────────────────────────╯   
+                                                                                
+                                                                                
+                                                                                
+────────────────────────────────────────────────────────────────────────────────
+enter apply   esc cancel
+

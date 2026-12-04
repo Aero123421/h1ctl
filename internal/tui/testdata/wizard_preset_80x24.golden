@@ -1,0 +1,24 @@
+h1ctl setup    1/3 Login   [2/3 Choose preset]   3/3 Done 
+────────────────────────────────────────────────────────────────────────────────
+Choose what AI agents may do. You can change every tool later with h1ctl config.
+
+  Read-only
+    Public data is allowed, private data asks first, every write is denied.
+> Drafts allowed (ask) (recommended)                                            
+    Public data is allowed; private data and drafts ask first; deletes are
+    denied; submitting always needs you.
+  Ask everything
+    Every tool asks for your approval in a terminal before it runs.
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+↑↓ move   enter save and continue   esc back
+Logged in as @alice_h1.

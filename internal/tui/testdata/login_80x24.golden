@@ -1,0 +1,24 @@
+h1ctl  @alice  signed  mode: normal
+ 1 Permissions    2 Log   [3 Settings]
+────────────────────────────────────────────────────────────────────────────────
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+   ╭────────────────────────────────────────────────────────────────────────╮   
+   │ Log in to HackerOne                                                    │   
+   │                                                                        │   
+   │ Username (API token identifier)                                        │   
+   │   alice_h1                                                             │   
+   │ API token                                                              │   
+   │ > ****************WXYZ_                                                │   
+   │                                                                        │   
+   │ Create a Hacker API token at hackerone.com/settings/api_token/edit     │   
+   ╰────────────────────────────────────────────────────────────────────────╯   
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+────────────────────────────────────────────────────────────────────────────────
+tab next field   enter log in   esc cancel
+

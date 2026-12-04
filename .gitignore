@@ -1,0 +1,32 @@
+# Build output
+/bin/
+/dist/
+
+# Test and profiling output
+*.test
+*.out
+*.coverprofile
+coverage.out
+coverage.html
+coverage.txt
+*.prof
+*.pprof
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Never commit secrets or local h1ctl state
+.env
+.env.*
+audit.jsonl
+
+# Test fixtures, golden files and fuzz corpora must stay tracked even when
+# their names match a pattern above.
+!**/testdata/**
