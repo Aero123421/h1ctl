@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,12 +21,14 @@ type target struct {
 	// ID and that no program on the account's list has. Only the human-only
 	// prompt shows it, as "program_id:<id>": it is never a handle, never
 	// compared with the allowlist and never shown to the agent.
-	programID string
-	problem   string // why program is unknown
-	title     string // raw; sanitized once by tty.Approve
-	state     string // intent/report state when fetched
-	severity  string // raw; sanitized once by tty.Approve
-	verified  bool   // lookup returned 200 OK with a matching resource
+	programID      string
+	problem        string // why program is unknown
+	title          string // raw; sanitized once by tty.Approve
+	state          string // intent/report state when fetched
+	severity       string // raw; sanitized once by tty.Approve
+	verified       bool   // lookup returned 200 OK with a matching resource
+	hasFailingJobs bool
+	failedJobs     []string
 	// detail carries sanitized-at-render fetched fields (title, state,
 	// metadata, description) for the approval prompt's "v" view on intents.submit.
 	detail map[string]any
@@ -83,13 +86,16 @@ func (a *app) resolveTarget(cl *h1api.Client, inv *invocation) (target, error) {
 	if flat == nil || idString(flat["id"]) != inv.path["id"] {
 		return target{problem: fmt.Sprintf("HackerOne returned an empty or mismatched response for %s", what)}, nil
 	}
+	hasFailing, failedJobs := intentJobFailures(flat)
 	tg := target{
-		program:  handleOf(flat),
-		title:    rawString(flat["title"]),
-		state:    rawString(flat["state"]),
-		severity: severityOf(flat),
-		verified: rawString(flat["title"]) != "" || rawString(flat["state"]) != "",
-		detail:   intentDetail(flat),
+		program:        handleOf(flat),
+		title:          rawString(flat["title"]),
+		state:          rawString(flat["state"]),
+		severity:       severityOf(flat),
+		verified:       rawString(flat["title"]) != "" || rawString(flat["state"]) != "",
+		hasFailingJobs: hasFailing,
+		failedJobs:     failedJobs,
+		detail:         intentDetail(flat),
 	}
 	if tg.program != "" {
 		return tg, nil
@@ -264,4 +270,35 @@ func resourceName(t tools.Tool) string {
 func rawString(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+// intentJobFailures extracts has_failing_jobs and sorted failed job names from
+// a flattened report intent.
+func intentJobFailures(flat map[string]any) (bool, []string) {
+	hasFailing, _ := flat["has_failing_jobs"].(bool)
+	var failed []string
+	if jobs, ok := flat["job_status_by_type"].(map[string]any); ok {
+		for k, v := range jobs {
+			if s, ok := v.(string); ok && strings.EqualFold(s, "failed") {
+				failed = append(failed, k)
+			}
+		}
+		slices.Sort(failed)
+	}
+	return hasFailing || len(failed) > 0, failed
+}
+
+// programSubmissionState fetches a program via GET /v1/hackers/programs/{handle}
+// under the internal lookup budget and returns its submission_state attribute.
+func (a *app) programSubmissionState(cl *h1api.Client, handle string) (string, error) {
+	getTool, _ := tools.Lookup("programs.get")
+	res, err := a.lookup(cl, h1api.Call{Tool: getTool, Path: map[string]string{"handle": tools.NormalizeHandle(handle)}})
+	if err != nil {
+		return "", err
+	}
+	flat, _ := h1api.Flatten(res.Data).(map[string]any)
+	if flat == nil {
+		return "", nil
+	}
+	return rawString(flat["submission_state"]), nil
 }

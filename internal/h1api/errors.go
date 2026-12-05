@@ -56,8 +56,9 @@ var kindHints = map[ErrorKind]string{
 	KindNetwork: "Could not reach api.hackerone.com. Check your network connection and the proxy set in " +
 		"h1ctl config (HTTP_PROXY and HTTPS_PROXY are ignored).",
 	KindAuth: hintAuth,
-	KindForbidden: "The token may not have access to this program or resource, or the program " +
-		"does not allow API access.",
+	KindForbidden: "Access was forbidden (HTTP 403). Common causes: the program is not currently accepting " +
+		"submissions (check submission_state with `h1ctl programs get --program <handle>`), it is private/invite-only, " +
+		"Report Assistant is disabled for intents, or your API token lacks access to this program or resource.",
 	KindNotFound:    "Nothing was found. Check the program handle or ID.",
 	KindInvalid:     "HackerOne rejected the request content; see the details.",
 	KindRateLimited: "HackerOne's rate limit was hit. Wait a while and retry later.",
@@ -129,8 +130,17 @@ func (e *APIError) Unwrap() error { return e.Err }
 
 func newAPIError(kind ErrorKind, p *plan, status int, err error) *APIError {
 	hint := kindHints[kind]
-	if kind == KindTooLarge && !p.tool.Paginated {
+	switch {
+	case kind == KindTooLarge && !p.tool.Paginated:
 		hint = "The response is larger than h1ctl's 10 MiB limit."
+	case kind == KindForbidden && p.tool.ID == "intents.create":
+		hint = "Access was forbidden (HTTP 403). The program may not be accepting submissions " +
+			"(check `h1ctl programs get --program <handle>`), may not have Report Assistant enabled, " +
+			"or may be invite-only."
+	case kind == KindForbidden && p.tool.ID == "reports.create":
+		hint = "Access was forbidden (HTTP 403). The program may not be accepting submissions " +
+			"(check `h1ctl programs get --program <handle>`), may be invite-only, or may require " +
+			"custom fields/web submission."
 	}
 	return &APIError{
 		Kind:   kind,

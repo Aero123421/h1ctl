@@ -18,6 +18,8 @@ const (
 	ScopesPageWindow = 9999
 	// MaxQueryLen bounds free-text query parameters.
 	MaxQueryLen = 1000
+	// MaxFieldOffset bounds --field-offset so callers cannot pass absurd values.
+	MaxFieldOffset = 10_000_000
 )
 
 // Shared parameter definitions.
@@ -164,7 +166,7 @@ var registry = []Tool{
 	{
 		ID: "reports.list", Category: PrivateRead, Method: http.MethodGet,
 		Path: "/v1/hackers/me/reports", Default: Ask, Scope: ScopeNone,
-		Paginated: true, Untrusted: true, RateClass: RateRead,
+		Paginated: true, Untrusted: true, MayHaveSignedURLs: true, RateClass: RateRead,
 		Description: Text{
 			EN: "List the reports you have submitted.",
 			JA: "自分が提出したレポートを一覧表示します。",
@@ -177,11 +179,11 @@ var registry = []Tool{
 	{
 		ID: "reports.get", Category: PrivateRead, Method: http.MethodGet,
 		Path: "/v1/hackers/reports/{id}", Default: Ask, Scope: ScopeResource, Resource: ResourceReport,
-		Untrusted: true, RateClass: RateRead,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateRead,
 		Params: []Param{paramReportID},
 		Description: Text{
-			EN: "Show one of your reports, including the full write-up.",
-			JA: "自分のレポートを本文付きで 1 件表示します。",
+			EN: "Show one of your reports, including the full write-up and comment activities.",
+			JA: "自分のレポートを本文やコメント履歴付きで 1 件表示します。",
 		},
 		Risk: Text{
 			EN: "Sends an unpublished vulnerability write-up to your AI provider.",
@@ -191,10 +193,10 @@ var registry = []Tool{
 	{
 		ID: "intents.list", Category: PrivateRead, Method: http.MethodGet,
 		Path: "/v1/hackers/report_intents", Default: Ask, Scope: ScopeNone,
-		Untrusted: true, RateClass: RateRead,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateRead,
 		Description: Text{
-			EN: "List your draft report intents.",
-			JA: "下書き中のレポートインテントを一覧表示します。",
+			EN: "List all your draft report intents (not paginated).",
+			JA: "下書き中のレポートインテントを全件表示します (ページネーションなし)。",
 		},
 		Risk: Text{
 			EN: "Lists your draft report intents, which may describe unpatched vulnerabilities.",
@@ -204,7 +206,7 @@ var registry = []Tool{
 	{
 		ID: "intents.get", Category: PrivateRead, Method: http.MethodGet,
 		Path: "/v1/hackers/report_intents/{id}", Default: Ask, Scope: ScopeResource, Resource: ResourceIntent,
-		Untrusted: true, RateClass: RateRead,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateRead,
 		Params: []Param{paramIntentID},
 		Description: Text{
 			EN: "Show one draft report intent.",
@@ -257,7 +259,7 @@ var registry = []Tool{
 	{
 		ID: "intents.create", Category: Drafts, Method: http.MethodPost,
 		Path: "/v1/hackers/report_intents", Default: Ask, Scope: ScopeHandle,
-		Untrusted: true, RateClass: RateWrite,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateWrite,
 		Params: []Param{paramBodyFile, paramTeamHandle},
 		Body: &Body{Type: "report-intent", Fields: []BodyField{
 			{Name: "team_handle", Kind: KindString, Required: true, Description: Text{
@@ -281,7 +283,7 @@ var registry = []Tool{
 	{
 		ID: "intents.update", Category: Drafts, Method: http.MethodPatch,
 		Path: "/v1/hackers/report_intents/{id}", Default: Ask, Scope: ScopeResource, Resource: ResourceIntent,
-		Untrusted: true, RateClass: RateWrite,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateWrite,
 		Params: []Param{paramIntentID, paramBodyFile},
 		Body: &Body{Type: "report-intent", Fields: []BodyField{
 			{Name: "description", Kind: KindString, Required: true, Description: Text{
@@ -301,7 +303,7 @@ var registry = []Tool{
 	{
 		ID: "intents.attach", Category: Drafts, Method: http.MethodPost,
 		Path: "/v1/hackers/report_intents/{id}/attachments", Default: Ask, Scope: ScopeResource, Resource: ResourceIntent,
-		Untrusted: true, RateClass: RateWrite,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateWrite,
 		Params: []Param{
 			paramIntentID,
 			{
@@ -324,7 +326,7 @@ var registry = []Tool{
 	{
 		ID: "intents.delete", Category: Destructive, Method: http.MethodDelete,
 		Path: "/v1/hackers/report_intents/{id}", Default: Deny, Scope: ScopeResource, Resource: ResourceIntent,
-		Untrusted: true, RateClass: RateWrite,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateWrite,
 		Params: []Param{paramIntentID},
 		Description: Text{
 			EN: "Delete a draft report intent.",
@@ -339,7 +341,7 @@ var registry = []Tool{
 		ID: "intents.detach", Category: Destructive, Method: http.MethodDelete,
 		Path: "/v1/hackers/report_intents/{id}/attachments/{attachment_id}", Default: Deny,
 		Scope: ScopeResource, Resource: ResourceIntent,
-		Untrusted: true, RateClass: RateWrite,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateWrite,
 		Params: []Param{
 			paramIntentID,
 			{
@@ -360,7 +362,7 @@ var registry = []Tool{
 	{
 		ID: "intents.submit", Category: Submissions, Method: http.MethodPost,
 		Path: "/v1/hackers/report_intents/{id}/submit", Default: Ask, Scope: ScopeResource, Resource: ResourceIntent,
-		Untrusted: true, RateClass: RateWrite,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateWrite,
 		Params: []Param{paramIntentID},
 		Description: Text{
 			EN: "Submit a ready report intent to its program as a report.",
@@ -374,7 +376,7 @@ var registry = []Tool{
 	{
 		ID: "reports.create", Category: Submissions, Method: http.MethodPost,
 		Path: "/v1/hackers/reports", Default: Ask, Scope: ScopeHandle,
-		Untrusted: true, RateClass: RateWrite,
+		Untrusted: true, MayHaveSignedURLs: true, RateClass: RateWrite,
 		Params: []Param{paramBodyFile, paramTeamHandle},
 		Body: &Body{Type: "report", Fields: []BodyField{
 			{Name: "team_handle", Kind: KindString, Required: true, Description: Text{
@@ -402,8 +404,8 @@ var registry = []Tool{
 			}},
 		}},
 		Description: Text{
-			EN: "Submit a new report directly to a program.",
-			JA: "新しいレポートをプログラムに直接提出します。",
+			EN: "Submit a new report directly (no custom fields or attachments).",
+			JA: "新しいレポートを直接提出します (カスタム欄・添付は非対応)。",
 		},
 		Risk: Text{
 			EN: "Directly submits a new report to the program. Defaults to ask; allowing it lets AI submit reports without confirmation.",
@@ -420,6 +422,20 @@ var (
 		Description: Text{
 			EN: "Comma-separated keys to keep in each object, e.g. id,title,program.handle",
 			JA: "各オブジェクトに残すキー (カンマ区切り)。例: id,title,program.handle",
+		},
+	}
+	OptionFieldOffset = Param{
+		Name: "field-offset", Kind: KindInteger, In: InOption,
+		Description: Text{
+			EN: "Skip the first N characters of fields longer than max_field_length to read truncated text",
+			JA: "最大フィールド長を超える文字列の先頭 N 文字をスキップし、切り詰められた続きを読み取ります",
+		},
+	}
+	OptionIncludeSignedURLs = Param{
+		Name: "include-signed-urls", Kind: KindBoolean, In: InOption,
+		Description: Text{
+			EN: "Reveal expiring_url signed attachment URLs (redacted by default)",
+			JA: "添付ファイルの署名付き一時 URL (expiring_url) を隠さずに出力します (既定ではマスク)",
 		},
 	}
 	OptionDryRun = Param{
@@ -454,8 +470,14 @@ var (
 )
 
 // Options returns the h1ctl-level flags accepted by t, in help order.
+// OptionIncludeSignedURLs precedes OptionFields so a long --fields list cannot
+// push --include-signed-urls past the 300-rune approval prompt summary cutoff.
 func (t Tool) Options() []Param {
-	opts := []Param{OptionFields}
+	var opts []Param
+	if t.MayHaveSignedURLs {
+		opts = append(opts, OptionIncludeSignedURLs)
+	}
+	opts = append(opts, OptionFields, OptionFieldOffset)
 	if t.Paginated {
 		pageSize := OptionPageSize
 		if m := t.EffectiveMaxPageSize(); m != MaxPageSize {

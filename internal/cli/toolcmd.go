@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Aero123421/h1ctl/internal/audit"
@@ -343,10 +344,211 @@ func (a *app) dryRun(c *call) int {
 		data["approval"] = "the user must approve this call in an interactive terminal"
 		data["hint"] = cleanText(policy.ApprovalHint(t, c.inv.args))
 	}
-	out := a.ok(string(t.ID), data, nil, newMeta(false, sanitize.HasTruncated(sanitizedReq)))
+	untrusted := false
+	pfTruncated := false
+	if pf, pfUntrusted := a.dryRunPreflight(c); pf != nil {
+		pfOpts := a.sanitizeOpts(c.loaded.Config)
+		pfOpts.SingleLine = true
+		if pfOpts.MaxFieldLength <= 0 || pfOpts.MaxFieldLength > 2000 {
+			pfOpts.MaxFieldLength = 2000
+		}
+		sanitizedPF := sanitize.Value(pf, pfOpts)
+		data["preflight"] = sanitizedPF
+		untrusted = pfUntrusted
+		pfTruncated = sanitize.HasTruncated(sanitizedPF)
+	}
+	out := a.ok(string(t.ID), data, nil, newMeta(untrusted, sanitize.HasTruncated(sanitizedReq) || pfTruncated))
 	c.entry.Decision, c.entry.Reason, c.entry.Outcome, c.entry.ExitCode = decision, string(c.decision.Code), audit.OutcomeDryRun, ExitOK
 	a.record(c.entry, out)
 	return ExitOK
+}
+
+// maxPreflightJobNames caps how many failed Assistant job names a preflight
+// warning lists so an adversarial response cannot inflate the output.
+const maxPreflightJobNames = 20
+
+// closedSubmissionState reports whether a HackerOne submission_state value is
+// a known closed state, returning the canonical ASCII literal. Both "open" and
+// "api_only" accept API submissions.
+func closedSubmissionState(state string) (string, bool) {
+	switch state {
+	case "disabled":
+		return "disabled", true
+	case "paused":
+		return "paused", true
+	default:
+		return "", false
+	}
+}
+
+// dryRunPreflight performs optional, strictly read-only server checks during
+// --dry-run for submission and draft-creation tools so callers learn about
+// paused/disabled programs or failing Report Assistant jobs before executing.
+// It never runs on denied calls and never reads any resource whose GET tool is
+// not already set to allow in the signed config.
+func (a *app) dryRunPreflight(c *call) (map[string]any, bool) {
+	t := c.inv.tool
+	if c.decision.Denied() {
+		return nil, false
+	}
+	if t.ID != "reports.create" && t.ID != "intents.create" && t.ID != "intents.submit" {
+		return nil, false
+	}
+	if c.client == nil {
+		cl, f := a.client(c.creds, c.loaded.Config)
+		if f != nil {
+			return map[string]any{"checked": false, "reason": cleanText(f.message)}, false
+		}
+		c.client = cl
+	}
+	programsGet, _ := tools.Lookup("programs.get")
+	programsList, _ := tools.Lookup("programs.list")
+	allowProgramsGet := c.loaded.Config.Permission(programsGet) == tools.Allow
+	allowProgramsList := c.loaded.Config.Permission(programsList) == tools.Allow
+
+	var (
+		warnings  []string
+		notes     []string
+		untrusted bool
+		pf        = map[string]any{"checked": true}
+	)
+	// checkProgram checks submission_state for handle. When primary is true
+	// (reports.create / intents.create), a transport/budget failure marks the
+	// whole preflight unchecked; when primary is false (secondary program check
+	// after intents.get already succeeded), it records a note without wiping
+	// the intent check results.
+	checkProgram := func(handle string, primary bool) {
+		if handle == "" || !allowProgramsGet {
+			return
+		}
+		state, err := a.programSubmissionState(c.client, handle)
+		if err != nil {
+			var apiErr *h1api.APIError
+			if errors.As(err, &apiErr) && (apiErr.Kind == h1api.KindNotFound || apiErr.Kind == h1api.KindForbidden) {
+				warnings = append(warnings, fmt.Sprintf("program %q was not found or is not accessible with your credentials", handle))
+				return
+			}
+			if primary {
+				pf["checked"] = false
+				pf["reason"] = cleanText(err.Error())
+			} else {
+				notes = append(notes, fmt.Sprintf("could not check program %q submission_state: %s", handle, cleanText(err.Error())))
+			}
+			return
+		}
+		untrusted = true
+		if state != "" {
+			pf["submission_state"] = state
+			if state != "open" && state != "api_only" {
+				warnings = append(warnings, fmt.Sprintf("program %q is not open for submissions (submission_state: %s)", handle, state))
+			}
+		}
+	}
+
+	switch t.ID {
+	case "reports.create", "intents.create":
+		if !allowProgramsGet {
+			return map[string]any{"checked": false, "reason": "programs.get is not allowed"}, false
+		}
+		checkProgram(c.inv.program, true)
+		if t.ID == "reports.create" {
+			notes = append(notes, "HackerOne Hacker API does not support custom fields or attachments on reports.create; if this program requires custom fields, draft with intents and submit via the web UI.")
+		}
+	case "intents.submit":
+		intentsGet, _ := tools.Lookup("intents.get")
+		if c.loaded.Config.Permission(intentsGet) != tools.Allow {
+			return map[string]any{"checked": false, "reason": "intents.get is not allowed (allow intents.get to preflight intent readiness)"}, false
+		}
+		tg := c.target
+		var intentProgramID string
+		if tg == nil {
+			// Fetch ONLY intents.get directly; never invoke programs.list unless
+			// both programs.get and programs.list are explicitly allowed.
+			res, err := a.lookup(c.client, h1api.Call{Tool: intentsGet, Path: map[string]string{"id": c.inv.path["id"]}})
+			if err != nil {
+				var apiErr *h1api.APIError
+				if errors.As(err, &apiErr) && (apiErr.Kind == h1api.KindNotFound || apiErr.Kind == h1api.KindForbidden) {
+					warnings = append(warnings, fmt.Sprintf("report intent %s was not found or is not accessible", c.inv.path["id"]))
+				} else {
+					return map[string]any{"checked": false, "reason": cleanText(err.Error())}, false
+				}
+			} else {
+				flat, _ := h1api.Flatten(res.Data).(map[string]any)
+				if flat == nil || idString(flat["id"]) != c.inv.path["id"] {
+					warnings = append(warnings, fmt.Sprintf("HackerOne returned an empty or mismatched response for report intent %s", c.inv.path["id"]))
+				} else {
+					hasFailing, failedJobs := intentJobFailures(flat)
+					resolved := target{
+						program:        handleOf(flat),
+						title:          rawString(flat["title"]),
+						state:          rawString(flat["state"]),
+						severity:       severityOf(flat),
+						verified:       rawString(flat["title"]) != "" || rawString(flat["state"]) != "",
+						hasFailingJobs: hasFailing,
+						failedJobs:     failedJobs,
+						detail:         intentDetail(flat),
+					}
+					if resolved.program == "" {
+						intentProgramID = programIDOf(flat)
+					}
+					c.target = &resolved
+					tg = c.target
+				}
+			}
+		}
+		if tg != nil {
+			untrusted = true
+			if !tg.verified {
+				if tg.problem != "" {
+					warnings = append(warnings, tg.problem)
+				} else {
+					warnings = append(warnings, fmt.Sprintf("report intent %s has no title or state; submission verification may fail", c.inv.path["id"]))
+				}
+			}
+			if tg.state != "" {
+				pf["intent_state"] = tg.state
+				if tg.state != "ready_to_submit" {
+					warnings = append(warnings, fmt.Sprintf("report intent state is %q (expected \"ready_to_submit\")", tg.state))
+				}
+			}
+			if tg.hasFailingJobs {
+				if len(tg.failedJobs) > 0 {
+					shown := tg.failedJobs
+					extra := 0
+					if len(shown) > maxPreflightJobNames {
+						extra = len(shown) - maxPreflightJobNames
+						shown = shown[:maxPreflightJobNames]
+					}
+					msg := fmt.Sprintf("report intent has failing Assistant jobs: %s", strings.Join(shown, ", "))
+					if extra > 0 {
+						msg += fmt.Sprintf(" (and %d more)", extra)
+					}
+					warnings = append(warnings, msg)
+				} else {
+					warnings = append(warnings, "report intent has failing Assistant jobs (has_failing_jobs: true)")
+				}
+			}
+			progHandle := tg.program
+			if progHandle == "" && tools.ValidID(intentProgramID) && allowProgramsGet && allowProgramsList {
+				h, _, perr := a.programHandle(c.client, intentProgramID)
+				if perr != nil {
+					notes = append(notes, fmt.Sprintf("could not resolve program handle for submission_state check: %s", cleanText(perr.Error())))
+				} else {
+					progHandle = h
+				}
+			}
+			if progHandle != "" && (c.loaded.Config.Programs.Mode == config.ProgramsAll || c.loaded.Config.Allows(progHandle)) {
+				checkProgram(progHandle, false)
+			}
+		}
+	}
+	if len(warnings) > 0 {
+		pf["warnings"] = warnings
+	}
+	if len(notes) > 0 {
+		pf["notes"] = notes
+	}
+	return pf, untrusted
 }
 
 func previewValue(p h1api.Preview) any {
@@ -386,18 +588,68 @@ func (a *app) execute(c *call, decision audit.Decision) int {
 	}
 	res, err := c.client.Execute(a.ctx, hc)
 	if err != nil {
-		return a.abortAs(c, asFailure(err), decision, audit.OutcomeError)
+		f := asFailure(err)
+		a.enrichForbiddenHint(c, err, f)
+		return a.abortAs(c, f, decision, audit.OutcomeError)
 	}
-	data := sanitize.Value(res.Data, a.sanitizeOpts(c.loaded.Config))
+	raw := res.Data
+	redactedAny := false
+	if !c.inv.includeSignedURLs {
+		raw, redactedAny = redactSignedURLs(raw, t.MayHaveSignedURLs)
+	}
+	opts := a.sanitizeOpts(c.loaded.Config)
+	opts.FieldOffset = c.inv.fieldOffset
+	data := sanitize.Value(raw, opts)
 	data = h1api.Project(h1api.Flatten(data), c.inv.fields)
 	var page *h1api.PageInfo
 	if t.Paginated {
 		page = res.Page
 	}
-	out := a.ok(string(t.ID), data, page, newMeta(t.Untrusted, sanitize.HasTruncated(data)))
+	m := newMeta(t.Untrusted, sanitize.HasTruncated(data))
+	if redactedAny && hasRedactedSignedURL(data, t.MayHaveSignedURLs) {
+		m.SignedURLsRedacted = true
+	}
+	out := a.ok(string(t.ID), data, page, m)
 	c.entry.Outcome, c.entry.ExitCode = audit.OutcomeOK, ExitOK
 	a.record(c.entry, out)
 	return ExitOK
+}
+
+// enrichForbiddenHint checks a program's submission_state on write-tool 403
+// responses when programs.get is allowed, replacing a generic permission hint
+// with a trusted plain-ASCII hint for known closed states ("disabled", "paused").
+// Raw remote text is never interpolated into error.hint.
+func (a *app) enrichForbiddenHint(c *call, err error, f *failure) {
+	if c.inv.tool.ReadOnly() || c.client == nil {
+		return
+	}
+	var apiErr *h1api.APIError
+	if !errors.As(err, &apiErr) || apiErr.Kind != h1api.KindForbidden {
+		return
+	}
+	handle := c.entry.Program
+	if handle == "" {
+		handle = c.inv.program
+	}
+	if handle == "" {
+		return
+	}
+	if c.loaded.Config.Programs.Mode != config.ProgramsAll && !c.loaded.Config.Allows(handle) {
+		return
+	}
+	programsGet, _ := tools.Lookup("programs.get")
+	if c.loaded.Config.Permission(programsGet) != tools.Allow {
+		return
+	}
+	state, lerr := a.programSubmissionState(c.client, handle)
+	if lerr != nil {
+		return
+	}
+	closed, ok := closedSubmissionState(state)
+	if !ok {
+		return
+	}
+	f.hint = fmt.Sprintf("Program %q is not currently accepting submissions (submission_state: %s).", handle, closed)
 }
 
 // request assembles the API call. An upload the policy did not deny is

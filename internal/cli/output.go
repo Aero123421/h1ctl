@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"strings"
 
 	"github.com/Aero123421/h1ctl/internal/h1api"
 	"github.com/Aero123421/h1ctl/internal/sanitize"
@@ -24,10 +25,25 @@ type okEnvelope struct {
 	Meta *meta           `json:"meta,omitempty"`
 }
 
+// redactedSignedURL replaces attachment expiring_url values by default so
+// credentialed S3 download URLs neither bloat AI context nor leak to providers.
+const (
+	redactedSignedURL         = "[redacted signed URL; pass --include-signed-urls to reveal]"
+	redactedSignedURLNoReveal = "[redacted signed URL]"
+)
+
+func signedURLPlaceholder(canReveal bool) string {
+	if canReveal {
+		return redactedSignedURL
+	}
+	return redactedSignedURLNoReveal
+}
+
 type meta struct {
-	Untrusted bool   `json:"untrusted"`
-	Notice    string `json:"notice,omitempty"`
-	Truncated bool   `json:"truncated"`
+	Untrusted          bool   `json:"untrusted"`
+	Notice             string `json:"notice,omitempty"`
+	Truncated          bool   `json:"truncated"`
+	SignedURLsRedacted bool   `json:"signed_urls_redacted,omitempty"`
 }
 
 func newMeta(untrusted, truncated bool) *meta {
@@ -36,6 +52,167 @@ func newMeta(untrusted, truncated bool) *meta {
 		m.Notice = untrustedNotice
 	}
 	return m
+}
+
+// redactSignedURLs returns a copy of v with every non-empty string under any
+// case-insensitive "expiring_url" key (including string leaves nested inside
+// link objects or arrays) replaced by placeholder, and reports whether any
+// value was redacted. It never mutates v.
+func redactSignedURLs(v any, canReveal bool) (any, bool) {
+	return redactSignedURLsWith(v, signedURLPlaceholder(canReveal))
+}
+
+func redactSignedURLsWith(v any, placeholder string) (any, bool) {
+	switch x := v.(type) {
+	case map[string]any:
+		var (
+			out      map[string]any
+			redacted bool
+		)
+		for k, val := range x {
+			if strings.EqualFold(k, "expiring_url") {
+				nv, r := redactStringLeaves(val, placeholder)
+				if r {
+					if out == nil {
+						out = cloneMap(x)
+					}
+					out[k] = nv
+					redacted = true
+				}
+				continue
+			}
+			nv, r := redactSignedURLsWith(val, placeholder)
+			if r {
+				if out == nil {
+					out = cloneMap(x)
+				}
+				out[k] = nv
+				redacted = true
+			}
+		}
+		if out != nil {
+			return out, true
+		}
+		return x, redacted
+	case []any:
+		var (
+			out      []any
+			redacted bool
+		)
+		for i, e := range x {
+			ne, r := redactSignedURLsWith(e, placeholder)
+			if r {
+				if out == nil {
+					out = make([]any, len(x))
+					copy(out, x)
+				}
+				out[i] = ne
+				redacted = true
+			}
+		}
+		if out != nil {
+			return out, true
+		}
+		return x, redacted
+	}
+	return v, false
+}
+
+func redactStringLeaves(v any, placeholder string) (any, bool) {
+	switch x := v.(type) {
+	case string:
+		if x != "" {
+			return placeholder, true
+		}
+		return x, false
+	case map[string]any:
+		var out map[string]any
+		for k, val := range x {
+			nv, r := redactStringLeaves(val, placeholder)
+			if r {
+				if out == nil {
+					out = cloneMap(x)
+				}
+				out[k] = nv
+			}
+		}
+		if out != nil {
+			return out, true
+		}
+		return x, false
+	case []any:
+		var out []any
+		for i, e := range x {
+			ne, r := redactStringLeaves(e, placeholder)
+			if r {
+				if out == nil {
+					out = make([]any, len(x))
+					copy(out, x)
+				}
+				out[i] = ne
+			}
+		}
+		if out != nil {
+			return out, true
+		}
+		return x, false
+	}
+	return v, false
+}
+
+func cloneMap(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// hasRedactedSignedURL reports whether v still contains an expiring_url key
+// holding placeholder (e.g. after --fields projection).
+func hasRedactedSignedURL(v any, canReveal bool) bool {
+	return hasRedactedSignedURLWith(v, signedURLPlaceholder(canReveal))
+}
+
+func hasRedactedSignedURLWith(v any, placeholder string) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, val := range x {
+			if strings.EqualFold(k, "expiring_url") && containsStringLeaf(val, placeholder) {
+				return true
+			}
+			if hasRedactedSignedURLWith(val, placeholder) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if hasRedactedSignedURLWith(e, placeholder) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func containsStringLeaf(v any, target string) bool {
+	switch x := v.(type) {
+	case string:
+		return x == target
+	case map[string]any:
+		for _, val := range x {
+			if containsStringLeaf(val, target) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if containsStringLeaf(e, target) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type errEnvelope struct {

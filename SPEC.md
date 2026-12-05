@@ -81,9 +81,9 @@ Evaluation order (strictly short-circuiting on first denial):
 
 ### Tool Command Conventions
 - Commands are generated from the authoritative Tool Registry.
-- All inputs use named flags (`--program`, `--id`, `--query`, `--file`, `--fields`, `--page`, `--page-size`, `--all`, `--max-items`, `--dry-run`).
+- All inputs use named flags (`--program`, `--id`, `--query`, `--file`, `--fields`, `--field-offset`, `--page`, `--page-size`, `--all`, `--max-items`, `--include-signed-urls`, `--dry-run`).
 - Write bodies use `--file <path>` or stdin (`--file -`), never long CLI args. The body is read only after Precheck steps 1–4 and the early rate-cap check pass, so a call denied there never opens the file; it must be one JSON object (`null`, arrays and trailing data are rejected).
-- `--dry-run` evaluates the full permission engine (without prompting/mutating) and outputs the permission verdict plus sanitized request preview. Target lookups it needs count against the `internal.lookup` budget. An `intents attach` preview names the file and its size only when the file is inside an allowed directory, never reads its content, and omits the upload for a denied or missing file.
+- `--dry-run` evaluates the full permission engine (without prompting/mutating) and outputs the permission verdict plus sanitized request preview. For `reports.create`, `intents.create`, and `intents.submit`, when not denied and when the corresponding GET tool (`programs.get` / `intents.get`) is set to `allow`, `--dry-run` also performs read-only preflight checks (program `submission_state`, intent `state`, and failing Assistant jobs) under the `internal.lookup` budget. Target lookups it needs count against the `internal.lookup` budget. An `intents attach` preview names the file and its size only when the file is inside an allowed directory, never reads its content, and omits the upload for a denied or missing file.
 - JSON:API `data` / `attributes` / `relationships` responses are flattened into clean, flat JSON objects.
 - `--fields a,b,c` filters returned object keys to minimize AI token usage.
 - Pagination: defaults to `--page 1 --page-size 25` (API max 100; 50 for `hacktivity.search`); `--all` paginates up to `--max-items` (default cap e.g. 500) and transparently switches to `filter[id__gt]` when paginating structured scopes past 10,000 records.
@@ -160,10 +160,11 @@ Applied recursively to all string values returned from HackerOne APIs:
    - Unicode Tags (`U+E0000`–`U+E007F`)
    - Zero-width & invisible format chars (`U+200B`–`U+200F`, `U+2060`–`U+206F`, `U+FEFF`, `U+00AD`, `U+034F`, `U+180E`)
    - Bidi override/isolate chars (`U+061C`, `U+202A`–`U+202E`, `U+2066`–`U+2069`)
-3. Truncate fields exceeding `output.max_field_length` (default 32,000 runes) with a clear `[...truncated N chars]` suffix and set `meta.truncated = true`.
-4. Always emit `meta.untrusted = true` + notice when response data includes third-party content.
-5. The `strict` level (default) additionally escapes every Unicode `Default_Ignorable_Code_Point` (Unicode 17 `DerivedCoreProperties.txt`, verified code point by code point in tests), all other `Cf` format characters, variation selectors, private-use code points, and noncharacters.
-6. Text shown in a one-line field (approval prompt rows, TUI cells) also escapes `\n`, `\r`, and `\t`, so a value can never start a line of its own.
+3. Truncate fields exceeding `output.max_field_length` (default 32,000 runes) with a clear `[...truncated N chars]` suffix and set `meta.truncated = true`. Callers can pass `--field-offset <N>` to read subsequent slices of long fields while keeping short fields intact and enforcing the per-call limit.
+4. Redact non-empty `expiring_url` signed attachment URLs by default (`meta.signed_urls_redacted = true`) unless `--include-signed-urls` is passed.
+5. Always emit `meta.untrusted = true` + notice when response data includes third-party content.
+6. The `strict` level (default) additionally escapes every Unicode `Default_Ignorable_Code_Point` (Unicode 17 `DerivedCoreProperties.txt`, verified code point by code point in tests), all other `Cf` format characters, variation selectors, private-use code points, and noncharacters.
+7. Text shown in a one-line field (approval prompt rows, TUI cells) also escapes `\n`, `\r`, and `\t`, so a value can never start a line of its own.
 
 ### Signed Configuration & File Permissions
 - Config path: `os.UserConfigDir()/h1ctl/config.json` (directories `0700`, files `0600` on Unix; owner-only ACL on Windows).

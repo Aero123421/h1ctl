@@ -244,15 +244,18 @@ func TestSubmissionToolsConfiguredAllow(t *testing.T) {
 		goodBody := `{"team_handle":"acme","title":"SQLi","vulnerability_information":"steps","impact":"high"}`
 		badBody := `{"team_handle":"other","title":"SQLi","vulnerability_information":"steps","impact":"high"}`
 
-		// Dry-run reports allow verdict without sending.
+		// Dry-run reports allow verdict without sending any mutating request
+		// (only read-only programs.get preflight when allowed).
 		h.stdin = goodBody
 		r := h.run("reports", "create", "--file", "-", "--dry-run")
 		wantCode(t, r, ExitOK, "")
 		if d := r.data(); d["decision"] != "allow" || d["submission"] != true {
 			t.Errorf("dry run = %v", d)
 		}
-		if len(h.reqs()) != 0 {
-			t.Errorf("dry run sent %d requests", len(h.reqs()))
+		for _, q := range h.reqs() {
+			if q.Method != "GET" {
+				t.Errorf("dry run sent mutating request %s %s", q.Method, q.Path)
+			}
 		}
 
 		// Allowlisted program submits without prompting.
@@ -410,10 +413,15 @@ func TestDryRunReportsVerdictWithoutSending(t *testing.T) {
 	if attrs["team_handle"] != "acme" || attrs["description"] != "<b>hi</b>" {
 		t.Errorf("previewed body = %v", body)
 	}
-	if n := len(h.reqs()); n != 0 {
-		t.Errorf("dry runs sent %d requests", n)
+	for _, q := range h.reqs() {
+		if q.Method != "GET" {
+			t.Errorf("dry runs sent mutating request %s %s", q.Method, q.Path)
+		}
 	}
 	for _, e := range h.auditEntries() {
+		if e.Tool == lookupTool {
+			continue
+		}
 		if e.Outcome != audit.OutcomeDryRun || e.Executed() {
 			t.Errorf("dry run audit entry = %+v", e)
 		}

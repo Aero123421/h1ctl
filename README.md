@@ -87,7 +87,7 @@ Verify every download before you run it. The cosign signature proves that the re
 1. Download the archive, the checksum file, and the signature bundle:
 
    ```sh
-   VERSION=0.1.1   # the release to install, without the leading v
+   VERSION=0.1.2   # the release to install, without the leading v
    BASE="https://github.com/Aero123421/h1ctl/releases/download/v${VERSION}"
    curl -fsSLO "${BASE}/h1ctl_${VERSION}_linux_amd64.tar.gz"
    curl -fsSLO "${BASE}/checksums.txt"
@@ -381,6 +381,7 @@ A successful call:
 | `meta.untrusted` | `true` when `data` contains third-party text. |
 | `meta.notice` | A reminder to treat `data` as data, not instructions. |
 | `meta.truncated` | `true` when at least one field was cut to `output.max_field_length`. |
+| `meta.signed_urls_redacted` | `true` (omitted when `false`) when any attachment `expiring_url` was redacted from the output. |
 | `error.code`, `error.message`, `error.hint` | Present when `ok` is `false`. `hint` tells the agent what to do next. |
 | `error.details` | The error messages that HackerOne sent, sanitized. They are third-party text, so an error envelope that has them also has `meta`, with `meta.untrusted` set to `true`. |
 
@@ -393,11 +394,13 @@ If h1ctl cannot write the JSON object to stdout, for example because the reading
 | `--program`, `--id`, `--attachment-id`, `--query`, `--sort` | Tools that take them | Tool parameters. `h1ctl tools` lists them per tool. |
 | `--file path.json`, `--file -` | Write tools | The JSON request body from a file, or from stdin with `-`. It holds either the attributes object or a full JSON:API document; `null`, arrays, and trailing data are rejected. h1ctl reads it only after Precheck steps 1 to 4 and the early rate-cap check pass, so a call denied there never opens the file. For `intents attach`, `--file` is the path of the file to upload. |
 | `--fields a,b.c` | All tools | Keep only these keys in each object. |
+| `--field-offset N` | All tools | Skip the first `N` characters of fields longer than `output.max_field_length` to read truncated text in slices (short fields stay untouched). |
 | `--page`, `--page-size` | Paginated tools | Page number (default 1) and size (default 25, maximum 100; 50 for `hacktivity search`). |
 | `--all`, `--max-items` | Paginated tools | Fetch every page, up to `--max-items` (default 500, maximum 50000). |
-| `--dry-run` | All tools | Evaluate the policy and preview the request. Nothing is sent, and h1ctl never prompts. |
+| `--include-signed-urls` | Reports & intents tools | Reveal `expiring_url` signed attachment download URLs (redacted by default). |
+| `--dry-run` | All tools | Evaluate the policy and preview the request. No mutating request is sent, and h1ctl never prompts. For `reports create`, `intents create`, and `intents submit`, also runs read-only preflight checks (program `submission_state`, intent `state`, and failing Assistant jobs) when the corresponding GET tools are allowed. |
 
-With `--dry-run`, h1ctl exits `0` and prints the verdict in `data.decision`, the reason, and a sanitized request preview. If the program allowlist is on, a dry run may send read-only requests to find out which program a report or report intent belongs to: the object itself and, when HackerOne names the program only by ID, your program list. These lookups count against the internal lookup budget (see [Hourly caps](#hourly-caps)). A dry run never reveals a looked-up program that is not on the allowlist. For `intents attach`, the preview shows the file's name and size only when the file is inside an allowed directory, and h1ctl never reads its content; a denied call previews only the method and URL. A call that Precheck steps 1 to 4 or the early rate-cap check deny previews no request body, because h1ctl never opened `--file`.
+With `--dry-run`, h1ctl exits `0` and prints the verdict in `data.decision`, the reason, and a sanitized request preview. No mutating request is sent. Read-only lookups may run under the internal lookup budget (see [Hourly caps](#hourly-caps)): when the program allowlist is on (to find out which program a report or report intent belongs to), or as preflight checks on `reports create`, `intents create`, and `intents submit` when the call is not denied and the corresponding GET tools (`programs.get` / `intents.get` / `programs.list`) are set to `allow`. A dry run never reveals a looked-up program that is not on the allowlist. For `intents attach`, the preview shows the file's name and size only when the file is inside an allowed directory, and h1ctl never reads its content; a denied call previews only the method and URL. A call that Precheck steps 1 to 4 or the early rate-cap check deny previews no request body, because h1ctl never opened `--file`.
 
 ### Exit codes
 
@@ -472,7 +475,8 @@ h1ctl sanitizes every string that HackerOne returns before it prints anything:
 
 - ANSI escape sequences, CSI and OSC sequences, and C0 and C1 control characters are escaped. `\n` and `\t` are kept. A `\r\n` line ending becomes `\n`, and any other `\r` is escaped.
 - Unicode tag characters (`U+E0000` to `U+E007F`), zero-width and invisible format characters, and bidi override and isolate characters become visible `\u{XXXX}` text. They are never deleted, so a proof of concept stays inspectable.
-- A field longer than `output.max_field_length` (default 32000 characters) is cut and ends with `[...truncated N chars]`. `meta.truncated` becomes `true`.
+- A field longer than `output.max_field_length` (default 32000 characters) is cut and ends with `[...truncated N chars]`. `meta.truncated` becomes `true`. Pass `--field-offset <N>` to read subsequent slices without raising the per-call limit.
+- Signed attachment download URLs (`expiring_url`) are replaced with `[redacted signed URL; pass --include-signed-urls to reveal]` by default (`meta.signed_urls_redacted: true`), so credentialed S3 URLs do not clutter or leak into AI context unless explicitly requested.
 
 The `strict` level is the default. It also escapes every other invisible or format-affecting code point, such as variation selectors and private-use characters, and every Unicode `Default_Ignorable_Code_Point` (Unicode 17). The `standard` level escapes only the characters in the list above.
 

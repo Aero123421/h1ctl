@@ -23,12 +23,14 @@ type invocation struct {
 	tool tools.Tool
 	// args are the flags as given, in registry order (for hints, prompts
 	// and the audit input digest).
-	args   []policy.Arg
-	path   map[string]string
-	query  url.Values
-	page   h1api.Paging
-	fields []string
-	dryRun bool
+	args              []policy.Arg
+	path              map[string]string
+	query             url.Values
+	page              h1api.Paging
+	fields            []string
+	fieldOffset       int
+	includeSignedURLs bool
+	dryRun            bool
 	// program is the normalized program handle named by --program or the
 	// body's team_handle ("" when the call names none).
 	program string
@@ -62,7 +64,7 @@ func parseToolArgs(t tools.Tool, argv []string) (*invocation, error) {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, errHelp
 		}
-		return nil, usage("%v", err).withHint("Run `h1ctl " + t.CLIPath() + " --help` for its flags.")
+		return nil, usage("%v", err).withHint(unknownFlagHint(t, err))
 	}
 	if fs.NArg() > 0 {
 		return nil, usage("unexpected argument %q: h1ctl only accepts named flags", fs.Arg(0)).
@@ -133,14 +135,14 @@ func parseToolArgs(t tools.Tool, argv []string) (*invocation, error) {
 
 func (inv *invocation) parseOptions(t tools.Tool, set map[string]bool, strs map[string]*string, bools map[string]*bool) error {
 	inv.dryRun = *bools[tools.OptionDryRun.Name]
+	if t.MayHaveSignedURLs {
+		inv.includeSignedURLs = *bools[tools.OptionIncludeSignedURLs.Name]
+	}
 	fields, err := h1api.ParseFields(*strs[tools.OptionFields.Name])
 	if err != nil {
 		return usage("--fields: %v", err)
 	}
 	inv.fields = fields
-	if !t.Paginated {
-		return nil
-	}
 	num := func(name string, lo, hi int) (int, error) {
 		if !set[name] {
 			return 0, nil
@@ -150,6 +152,12 @@ func (inv *invocation) parseOptions(t tools.Tool, set map[string]bool, strs map[
 			return 0, usage("--%s must be a whole number from %d to %d", name, lo, hi)
 		}
 		return n, nil
+	}
+	if inv.fieldOffset, err = num(tools.OptionFieldOffset.Name, 0, tools.MaxFieldOffset); err != nil {
+		return err
+	}
+	if !t.Paginated {
+		return nil
 	}
 	if inv.page.Number, err = num(tools.OptionPage.Name, 1, 1_000_000); err != nil {
 		return err
@@ -168,6 +176,52 @@ func (inv *invocation) parseOptions(t tools.Tool, set map[string]bool, strs map[
 		return usage("--max-items only applies with --all")
 	}
 	return nil
+}
+
+// unknownFlagHint adds targeted guidance for common flag-name mistakes while
+// keeping the standard --help pointer.
+func unknownFlagHint(t tools.Tool, err error) string {
+	base := "Run `h1ctl " + t.CLIPath() + " --help` for its flags."
+	const prefix = "flag provided but not defined: -"
+	name, ok := strings.CutPrefix(err.Error(), prefix)
+	if !ok {
+		return base
+	}
+	name = strings.TrimLeft(name, "-")
+	switch name {
+	case "handle", "team", "team-handle", "team_handle":
+		if _, has := t.Param("program"); has {
+			return "Did you mean --program? " + base
+		}
+	case "page", "page-size", "all", "max-items":
+		if !t.Paginated {
+			return string(t.ID) + " is not paginated (HackerOne does not paginate this endpoint). " + base
+		}
+	case "limit":
+		if t.Paginated {
+			return "Did you mean --page-size (or --max-items with --all)? " + base
+		}
+	case "offset":
+		if t.Paginated {
+			return "Did you mean --page (or --field-offset for truncated text)? " + base
+		}
+		return "Did you mean --field-offset? " + base
+	case "no-truncate":
+		return "Use --field-offset <N> to read past max_field_length, or raise output.max_field_length in `h1ctl config`. " + base
+	case "body", "input", "data":
+		if _, has := t.Param("file"); has {
+			return "Did you mean --file? " + base
+		}
+	case "include-signed-urls":
+		if !t.MayHaveSignedURLs {
+			return string(t.ID) + " does not return attachment signed URLs. " + base
+		}
+	case "include-signed-url", "signed-urls":
+		if t.MayHaveSignedURLs {
+			return "Did you mean --include-signed-urls? " + base
+		}
+	}
+	return base
 }
 
 // checkText rejects flag values that could smuggle terminal control

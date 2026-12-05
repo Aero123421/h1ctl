@@ -301,6 +301,10 @@ type Tool struct {
 	OmitNextLink bool
 	// Untrusted tools return third-party text and get meta.untrusted=true.
 	Untrusted bool
+	// MayHaveSignedURLs marks tools whose responses can include expiring_url
+	// signed attachment URLs (redacted by default unless --include-signed-urls
+	// is passed).
+	MayHaveSignedURLs bool
 	// StripAccountFields tools return objects that mix public data with
 	// fields private to the calling account; the API client deletes every
 	// field AccountPrivateField matches, at any depth, before returning.

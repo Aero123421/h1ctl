@@ -61,6 +61,10 @@ func paramSchema(t Tool, p Param, lang string) map[string]any {
 		s["enum"] = p.Enum
 	}
 	switch p.Name {
+	case OptionFieldOffset.Name:
+		s["minimum"] = 0
+		s["default"] = 0
+		s["maximum"] = MaxFieldOffset
 	case OptionPage.Name:
 		s["maximum"] = 1_000_000
 	case OptionPageSize.Name:
