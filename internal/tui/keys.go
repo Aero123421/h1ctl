@@ -239,14 +239,20 @@ func footerLine(th theme, lang config.Language, c keyCtx, w int) string {
 
 // helpLines renders the full keybinding table. The action comes first and
 // the key label last, so ambiguous-width arrows never shift a column.
-func helpLines(th theme, lang config.Language) []string {
-	actionW := 0
+// When w > 0, the action column shrinks so the right-hand keycaps stay visible.
+func helpLines(th theme, lang config.Language, w int) []string {
+	actionW, keyW := 0, 0
 	for _, b := range bindings {
 		actionW = max(actionW, width(b.help.In(string(lang))))
+		keyW = max(keyW, width(th.keycap(b.label.in(th.g))))
+	}
+	if w > 0 {
+		actionW = min(actionW, max(1, w-keyW-2))
 	}
 	out := make([]string, 0, len(bindings))
 	for _, b := range bindings {
-		out = append(out, th.plain.Render(padRight(b.help.In(string(lang)), actionW))+"  "+th.keycap(b.label.in(th.g)))
+		action := clip(b.help.In(string(lang)), actionW)
+		out = append(out, th.plain.Render(padRight(action, actionW))+"  "+th.keycap(b.label.in(th.g)))
 	}
 	return out
 }

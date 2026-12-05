@@ -15,13 +15,25 @@ func (t Tool) ParamsSchema(lang string) map[string]any {
 			required = append(required, p.Name)
 		}
 	}
-	return map[string]any{
+	s := map[string]any{
 		"$schema":              schemaDialect,
 		"type":                 "object",
 		"additionalProperties": false,
 		"required":             required,
 		"properties":           props,
 	}
+	if t.Paginated {
+		s["dependentRequired"] = map[string]any{
+			OptionMaxItems.Name: []string{OptionAll.Name},
+		}
+		s["not"] = map[string]any{
+			"required": []string{OptionAll.Name, OptionPage.Name},
+			"properties": map[string]any{
+				OptionAll.Name: map[string]any{"const": true},
+			},
+		}
+	}
+	return s
 }
 
 func paramSchema(t Tool, p Param, lang string) map[string]any {
@@ -35,6 +47,9 @@ func paramSchema(t Tool, p Param, lang string) map[string]any {
 		s["default"] = false
 	default:
 		s["type"] = "string"
+		if p.Required {
+			s["minLength"] = 1
+		}
 	}
 	if p.Pattern != nil && p.Kind == KindString {
 		s["pattern"] = p.Pattern.String()
@@ -47,17 +62,12 @@ func paramSchema(t Tool, p Param, lang string) map[string]any {
 	}
 	switch p.Name {
 	case OptionPage.Name:
-		s["default"] = 1
+		s["maximum"] = 1_000_000
 	case OptionPageSize.Name:
 		s["default"] = DefaultPageSize
-		s["maximum"] = MaxPageSize
+		s["maximum"] = t.EffectiveMaxPageSize()
 	case OptionMaxItems.Name:
-		s["default"] = DefaultMaxItems
 		s["maximum"] = MaxMaxItems
-	}
-	if p.In == InBody && t.Body != nil {
-		s["contentMediaType"] = "application/json"
-		s["contentSchema"] = t.BodySchema(lang)
 	}
 	return s
 }
@@ -65,7 +75,7 @@ func paramSchema(t Tool, p Param, lang string) map[string]any {
 // BodySchema returns a JSON Schema for the JSON document a write tool reads
 // from --file, or nil when the tool takes no JSON body. A complete JSON:API
 // document of the form {"data":{"type":...,"attributes":{...}}} is accepted
-// as well; the schema describes the attributes object.
+// as well.
 func (t Tool) BodySchema(lang string) map[string]any {
 	if t.Body == nil {
 		return nil
@@ -84,6 +94,10 @@ func (t Tool) BodySchema(lang string) map[string]any {
 			fs["type"] = "string"
 			fs["minLength"] = 1
 		}
+		if f.Name == "team_handle" {
+			fs["pattern"] = HandlePattern.String()
+			fs["maxLength"] = 100
+		}
 		if len(f.Enum) > 0 {
 			fs["enum"] = f.Enum
 		}
@@ -93,8 +107,8 @@ func (t Tool) BodySchema(lang string) map[string]any {
 		}
 	}
 	desc := Text{
-		EN: "Attributes of the " + strconv.Quote(t.Body.Type) + " resource. A full JSON:API document {\"data\":{\"type\":" + strconv.Quote(t.Body.Type) + ",\"attributes\":{...}}} is also accepted.",
-		JA: strconv.Quote(t.Body.Type) + " リソースの属性。JSON:API 形式の {\"data\":{\"type\":" + strconv.Quote(t.Body.Type) + ",\"attributes\":{...}}} も受け付けます。",
+		EN: "Attributes of the " + strconv.Quote(t.Body.Type) + " resource (omitting \"type\"). A full JSON:API document {\"data\":{\"type\":" + strconv.Quote(t.Body.Type) + ",\"attributes\":{...}}} is also accepted. When --program is given, team_handle may be omitted.",
+		JA: strconv.Quote(t.Body.Type) + " リソースの属性 (\"type\" は不要)。JSON:API 形式の {\"data\":{\"type\":" + strconv.Quote(t.Body.Type) + ",\"attributes\":{...}}} も受け付けます。--program を指定した場合は team_handle を省略できます。",
 	}
 	return map[string]any{
 		"$schema":              schemaDialect,

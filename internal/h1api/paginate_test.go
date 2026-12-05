@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/Aero123421/h1ctl/internal/tools"
 )
 
 func TestHasNext(t *testing.T) {
@@ -209,11 +211,12 @@ func (s *scopesServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	number, _ := strconv.Atoi(q.Get("page[number]"))
 	size, _ := strconv.Atoi(q.Get("page[size]"))
 	after, _ := strconv.Atoi(q.Get("filter[id__gt]"))
-	if number*size > 10000 {
-		writeJSON(w, 400, `{"errors":[{"detail":"page window exceeded"}]}`)
+	if after == 0 && number*size > tools.ScopesPageWindow {
+		writeJSON(w, 400, `{"errors":[{"detail":"The page parameter exceeds the maximum of 9999 records"}]}`)
 		return
 	}
-	first := after + (number-1)*size + 1
+	pageNum := max(number, 1)
+	first := after + (pageNum-1)*size + 1
 	n := max(0, min(size, s.total-first+1))
 	items := make([]any, n)
 	for i := range items {
@@ -222,9 +225,11 @@ func (s *scopesServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	links := map[string]any{}
 	if s.links {
-		links["self"], links["last"] = "https://api.hackerone.com/self", "https://api.hackerone.com/last"
-		if (number+1)*size <= 10000 && first+n <= s.total {
-			links["next"] = "https://api.hackerone.com/next"
+		base := "http://" + r.Host + r.URL.Path
+		links["self"] = fmt.Sprintf("%s?page%%5Bnumber%%5D=%d&page%%5Bsize%%5D=%d", base, pageNum, size)
+		links["last"] = fmt.Sprintf("%s?page%%5Bnumber%%5D=99&page%%5Bsize%%5D=%d", base, size)
+		if after == 0 && (pageNum+1)*size <= tools.ScopesPageWindow && first+n <= s.total {
+			links["next"] = fmt.Sprintf("%s?page%%5Bnumber%%5D=%d&page%%5Bsize%%5D=%d", base, pageNum+1, size)
 		}
 	}
 	b, _ := json.Marshal(map[string]any{"data": items, "links": links})
@@ -233,25 +238,24 @@ func (s *scopesServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func TestStructuredScopesSwitchToIDFilterPastWindow(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		total      int
-		size       int
-		links      bool
-		wantReqs   int
-		switchAt   int    // index of the first filtered request
-		wantCursor string // filter[id__gt] used after the switch
-		wantLast   int    // page[number] of the last request
+		name            string
+		total           int
+		size            int
+		links           bool
+		wantReqs        int
+		switchAt        int    // index of the first filtered request
+		wantFirstCursor string // first filter[id__gt] used after the switch
+		wantLastCursor  string // last filter[id__gt] used
 	}{
-		// 100 pages of 100, then filtered pages of 100, 100 and 50.
-		{"10,250 records by 100", 10250, 100, false, 103, 100, "10000", 3},
-		{"10,250 records by 100 with links", 10250, 100, true, 103, 100, "10000", 3},
-		// 333 pages of 30 end at 9,990; page 334 would end past 10,000.
-		// Then filtered pages of 30, 30 and an empty one.
-		{"10,050 records by 30", 10050, 30, false, 336, 333, "9990", 3},
-		// With links the second filtered page has no next link.
-		{"10,050 records by 30 with links", 10050, 30, true, 335, 333, "9990", 2},
-		// Page 100 has no next link; one filtered probe finds nothing more.
-		{"exactly 10,000 records with links", 10000, 100, true, 101, 100, "10000", 1},
+		// 99 pages of 100 (9,900 <= 9,999), then keyset pages >9900, >10000, >10100, >10200 (50 items).
+		{"10,250 records by 100", 10250, 100, false, 103, 99, "9900", "10200"},
+		{"10,250 records by 100 with links", 10250, 100, true, 103, 99, "9900", "10200"},
+		// 333 pages of 30 end at 9,990 <= 9,999; page 334 would reach 10,020 > 9,999.
+		// Then keyset pages >9990 (30), >10020 (30), and >10050 (0).
+		{"10,050 records by 30", 10050, 30, false, 336, 333, "9990", "10050"},
+		{"10,050 records by 30 with links", 10050, 30, true, 336, 333, "9990", "10050"},
+		// 99 pages of 100, then keyset >9900 (100 items) and probe >10000 (0 items).
+		{"exactly 10,000 records with links", 10000, 100, true, 101, 99, "9900", "10000"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := &scopesServer{total: tc.total, links: tc.links}
@@ -277,14 +281,14 @@ func TestStructuredScopesSwitchToIDFilterPastWindow(t *testing.T) {
 			if before.Has("filter[id__gt]") {
 				t.Errorf("request %d already filtered: %v", tc.switchAt, before)
 			}
-			if after.Get("filter[id__gt]") != tc.wantCursor || after.Get("page[number]") != "1" {
-				t.Errorf("first filtered request = %v, want filter[id__gt]=%s page[number]=1", after, tc.wantCursor)
+			if after.Get("filter[id__gt]") != tc.wantFirstCursor || after.Has("page[number]") {
+				t.Errorf("first filtered request = %v, want filter[id__gt]=%s without page[number]", after, tc.wantFirstCursor)
 			}
 			last := srv.queries[len(srv.queries)-1]
-			if last.Get("filter[id__gt]") != tc.wantCursor || last.Get("page[number]") != strconv.Itoa(tc.wantLast) {
-				t.Errorf("last request = %v, want filter[id__gt]=%s page[number]=%d", last, tc.wantCursor, tc.wantLast)
+			if last.Get("filter[id__gt]") != tc.wantLastCursor || last.Has("page[number]") {
+				t.Errorf("last request = %v, want filter[id__gt]=%s without page[number]", last, tc.wantLastCursor)
 			}
-			if want := (PageInfo{Number: tc.wantLast, Size: tc.size, HasNext: false, Items: tc.total}); *res.Page != want {
+			if want := (PageInfo{Number: tc.wantReqs, Size: tc.size, HasNext: false, Items: tc.total}); *res.Page != want {
 				t.Errorf("page = %+v, want %+v", *res.Page, want)
 			}
 		})

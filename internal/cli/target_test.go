@@ -81,18 +81,28 @@ func promptRow(prompt, label string) string {
 // the prompt.
 func TestHumanOnlySubmitNeedsAVerifiedTarget(t *testing.T) {
 	cases := []struct {
-		name  string
-		setup func(*harness)
-		exit  int
-		code  string
+		name    string
+		setup   func(*harness)
+		exit    int
+		code    string
+		outcome audit.Outcome
 	}{
 		{"lookup fails", func(h *harness) {
 			h.route("GET", "/v1/hackers/report_intents/55", jsonRoute(500, `{"errors":[{"status":500,"detail":"boom"}]}`))
-		}, ExitAPI, codeServer},
-		{"no program relationship", func(h *harness) {
+		}, ExitAPI, codeServer, audit.OutcomeError},
+		{"no program relationship with allowlist", func(h *harness) {
+			h.configure(func(c *config.Config) {
+				c.Programs = config.Programs{Mode: config.ProgramsListed, Allowlist: []string{"acme"}}
+			})
 			h.route("GET", "/v1/hackers/report_intents/55", intentRoute("55", map[string]any{"title": "Orphan"}, nil))
-		}, ExitPolicy, "program_unresolved"},
-		{"lookup budget exhausted", func(h *harness) { h.fillAudit("internal.lookup", 120) }, ExitRateLimit, "rate_limited"},
+		}, ExitPolicy, "program_unresolved", audit.OutcomeBlocked},
+		{"unverified empty intent", func(h *harness) {
+			h.route("GET", "/v1/hackers/report_intents/55", intentRoute("55", map[string]any{}, nil))
+		}, ExitPolicy, "program_unresolved", audit.OutcomeBlocked},
+		{"mismatched intent id", func(h *harness) {
+			h.route("GET", "/v1/hackers/report_intents/55", intentRoute("99", map[string]any{"title": "Wrong"}, nil))
+		}, ExitPolicy, "program_unresolved", audit.OutcomeBlocked},
+		{"lookup budget exhausted", func(h *harness) { h.fillAudit("internal.lookup", 120) }, ExitRateLimit, "rate_limited", audit.OutcomeBlocked},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -110,11 +120,46 @@ func TestHumanOnlySubmitNeedsAVerifiedTarget(t *testing.T) {
 					t.Errorf("sent %s %s", q.Method, q.Path)
 				}
 			}
-			if e := h.auditEntries()[0]; e.Tool != "intents.submit" || e.Outcome != audit.OutcomeError {
-				t.Errorf("audit entry = %+v, want the submission recorded as an error", e)
+			if e := h.auditEntries()[0]; e.Tool != "intents.submit" || e.Outcome != c.outcome {
+				t.Errorf("audit entry = %+v, want outcome %q", e, c.outcome)
 			}
 		})
 	}
+
+	// Under ProgramsAll, HackerOne's live GET /v1/hackers/report_intents/{id}
+	// omits the program relationship; a verified intent (matching id + title/state)
+	// still proceeds to the human approval prompt with an explicit warning.
+	t.Run("no program relationship under ProgramsAll warns in prompt", func(t *testing.T) {
+		h := newHarness(t)
+		h.login()
+		h.route("GET", "/v1/hackers/report_intents/55", intentRoute("55", map[string]any{"title": "Live Draft", "state": "draft"}, nil))
+		h.interactive, h.keys = true, "\r"
+		r := h.run("intents", "submit", "--id", "55")
+		wantCode(t, r, ExitPolicy, codeCancelled)
+		if len(h.prompts) != 1 {
+			t.Fatalf("prompts = %d, want 1", len(h.prompts))
+		}
+		p := h.prompts[0]
+		if !strings.Contains(p, "not returned by HackerOne") || promptRow(p, "title") != "Live Draft" || promptRow(p, "state") != "draft" {
+			t.Errorf("prompt missing warning or verified details:\n%s", p)
+		}
+	})
+
+	// Never trust attributes.metadata.* for program identity (untrusted payload).
+	t.Run("ignores attributes.metadata.team_handle", func(t *testing.T) {
+		h := newHarness(t)
+		h.login()
+		h.configure(func(c *config.Config) {
+			c.Programs = config.Programs{Mode: config.ProgramsListed, Allowlist: []string{"acme"}}
+		})
+		h.route("GET", "/v1/hackers/report_intents/55", intentRoute("55", map[string]any{
+			"title":    "Spoofed",
+			"metadata": map[string]any{"team_handle": "acme"},
+		}, nil))
+		h.interactive, h.keys = true, "y"
+		r := h.run("intents", "submit", "--id", "55")
+		wantCode(t, r, ExitPolicy, "program_unresolved")
+	})
 
 	// Without a terminal nothing is looked up: the call needs a human anyway.
 	h := newHarness(t)

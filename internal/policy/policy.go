@@ -133,6 +133,9 @@ type ProgramFact struct {
 	Problem string
 }
 
+// MaxAttachmentBytes bounds local file uploads.
+const MaxAttachmentBytes = 100 << 20
+
 // AttachmentFact is an upload candidate checked and opened by
 // GatherAttachment. Evaluate reads only its exported fields; the open file
 // and directories are for the upload, and Close releases them.
@@ -142,9 +145,10 @@ type AttachmentFact struct {
 	// absolute and clean.
 	Path string
 	// Regular is true when the opened file is a regular file; Size is its
-	// size.
+	// size and SHA256 is its lowercase hex content digest when Size <= MaxAttachmentBytes.
 	Regular bool
 	Size    int64
+	SHA256  string
 	// AllowedDirs are the symlink-free paths of the allowed directories
 	// that could be pinned.
 	AllowedDirs []string
@@ -174,8 +178,8 @@ func Precheck(in Input) Decision {
 		return deny(StepTamper, CodeConfigUnverifiable,
 			"the h1ctl config cannot be verified (%s); every tool is blocked until it can be", in.StateProblem)
 	}
-	// 2. Global kill switch.
-	if cfg.Mode == config.ModeStopped {
+	// 2. Global kill switch (unknown modes fail closed).
+	if cfg.Mode != config.ModeNormal && cfg.Mode != config.ModeReadOnly {
 		return deny(StepKillSwitch, CodeKillSwitch,
 			"h1ctl is stopped (kill switch); every tool is blocked until the user changes the mode in `h1ctl config`")
 	}
@@ -189,13 +193,15 @@ func Precheck(in Input) Decision {
 			return deny(StepReadOnly, CodeReadOnlyMode, "%s writes data, and h1ctl is in read-only mode", t.ID)
 		}
 	}
-	// 4. Per-tool policy; tools missing from the config are denied.
-	verdict := Allow
+	// 4. Per-tool policy; tools missing from the config or with unknown permissions are denied.
+	verdict := Deny
 	switch p := cfg.Permission(t); {
-	case p == tools.Deny:
-		return deny(StepToolPolicy, CodePolicyDeny, "%s is set to deny in the h1ctl config", t.ID)
+	case p == tools.Allow:
+		verdict = Allow
 	case p == tools.Ask:
 		verdict = Ask
+	default:
+		return deny(StepToolPolicy, CodePolicyDeny, "%s is set to deny in the h1ctl config", t.ID)
 	}
 	d := Decision{Verdict: verdict, Step: StepToolPolicy, Code: CodeAllowed, Submission: t.Submission()}
 	if verdict == Ask {
@@ -208,9 +214,10 @@ func Precheck(in Input) Decision {
 }
 
 // NeedsProgram reports whether step 6 applies to the call, i.e. whether the
-// caller must resolve the target program before Evaluate.
+// caller must resolve the target program before Evaluate. Unknown program
+// modes fail closed to allowlist enforcement.
 func NeedsProgram(t tools.Tool, cfg config.Config) bool {
-	return cfg.Programs.Mode == config.ProgramsListed &&
+	return cfg.Programs.Mode != config.ProgramsAll &&
 		t.Category != tools.PublicRead && t.Scope != tools.ScopeNone
 }
 
@@ -274,6 +281,8 @@ func Evaluate(in Input) Decision {
 			return deny(StepArgumentConstraints, CodePathNotAllowed, "attachment rejected: %s", a.Problem)
 		case !a.Regular:
 			return deny(StepArgumentConstraints, CodePathNotAllowed, "attachment rejected: %s is not a regular file", a.Path)
+		case a.Size > MaxAttachmentBytes:
+			return deny(StepArgumentConstraints, CodePathNotAllowed, "attachment rejected: %s is larger than %d MiB", a.Path, MaxAttachmentBytes>>20)
 		}
 	}
 	// 8. Hourly per-tool cap against runaway loops.

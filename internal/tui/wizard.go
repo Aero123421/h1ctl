@@ -54,11 +54,15 @@ func (w *wizard) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch w.step {
 	case wizLogin:
+		w.form.allowSkip = !m.acct.acct.LoggedIn
+		if !w.form.allowSkip && w.form.focus == 2 {
+			w.form.focus = 0
+		}
 		switch {
 		case is(msg, keyEsc):
 			return tea.Quit
 		case w.form.key(msg):
-			if w.form.empty() && m.acct.acct.LoggedIn {
+			if w.form.skipping() || (w.form.empty() && m.acct.acct.LoggedIn) {
 				w.step = wizPreset
 				return nil
 			}
@@ -214,6 +218,10 @@ func (w *wizard) stepper(th theme, lang config.Language) string {
 
 func (w *wizard) loginBody(m Model, th theme, bw int) []string {
 	lang := m.lang()
+	w.form.allowSkip = !m.acct.acct.LoggedIn
+	if !w.form.allowSkip && w.form.focus == 2 {
+		w.form.focus = 0
+	}
 	body := append(wrapStyled(th.plain, tr(lang, mWizWelcome), bw, 3), "")
 	if a := m.acct.acct; a.LoggedIn {
 		src := tr(lang, mSourceKeychain)

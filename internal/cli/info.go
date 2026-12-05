@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -20,15 +21,19 @@ func newFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
-// parseFlags parses args and rejects positional arguments.
-func parseFlags(fs *flag.FlagSet, args []string) *failure {
+// parseFlags parses args and rejects positional arguments. When the caller
+// passed -h/--help, help is true and f is nil.
+func parseFlags(fs *flag.FlagSet, args []string) (help bool, f *failure) {
 	if err := fs.Parse(args); err != nil {
-		return usage("%v", err)
+		if errors.Is(err, flag.ErrHelp) {
+			return true, nil
+		}
+		return false, usage("%v", err)
 	}
 	if fs.NArg() > 0 {
-		return usage("unexpected argument %q", fs.Arg(0))
+		return false, usage("unexpected argument %q", fs.Arg(0))
 	}
-	return nil
+	return false, nil
 }
 
 func langFlag(fs *flag.FlagSet) *string {
@@ -77,7 +82,10 @@ type policyContext struct {
 func (a *app) runTools(args []string) int {
 	fs := newFlagSet("tools")
 	lang := langFlag(fs)
-	if f := parseFlags(fs, args); f != nil {
+	if help, f := parseFlags(fs, args); help {
+		a.printCommandHelp(a.env.Stdout, "tools")
+		return ExitOK
+	} else if f != nil {
 		return a.fail("tools", f, nil)
 	}
 	if f := checkLang(*lang); f != nil {
@@ -109,7 +117,7 @@ func (a *app) runTools(args []string) int {
 		ReadOnlyForced: force, Reason: reason,
 	}
 	if loaded.State.FailsClosed() {
-		ctx.Reason = loaded.Problem
+		ctx.Reason = cleanText(loaded.Problem)
 	}
 	a.ok("tools", map[string]any{"policy": ctx, "tools": items}, nil, nil)
 	return ExitOK
@@ -118,7 +126,10 @@ func (a *app) runTools(args []string) int {
 func (a *app) runGuide(args []string) int {
 	fs := newFlagSet("guide")
 	lang := langFlag(fs)
-	if f := parseFlags(fs, args); f != nil {
+	if help, f := parseFlags(fs, args); help {
+		a.printCommandHelp(a.env.Stdout, "guide")
+		return ExitOK
+	} else if f != nil {
 		return a.fail("guide", f, nil)
 	}
 	if f := checkLang(*lang); f != nil {
@@ -154,7 +165,10 @@ func versionInfo(b BuildInfo) BuildInfo {
 func (a *app) runVersion(args []string) int {
 	fs := newFlagSet("version")
 	asJSON := fs.Bool("json", false, "print JSON")
-	if f := parseFlags(fs, args); f != nil {
+	if help, f := parseFlags(fs, args); help {
+		a.printCommandHelp(a.env.Stdout, "version")
+		return ExitOK
+	} else if f != nil {
 		return a.fail("version", f, nil)
 	}
 	b := versionInfo(a.env.Build)

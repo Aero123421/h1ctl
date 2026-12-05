@@ -27,9 +27,9 @@ func TestDefaultMatchesRegistryAndSpecDefaults(t *testing.T) {
 			t.Errorf("%s default = %s, want %s", tl.ID, got, tl.Default)
 		}
 	}
-	// SPEC §6: max_field_length defaults to 8,000 runes; §4: ./evidence.
-	if c.Output.MaxFieldLength != 8000 {
-		t.Errorf("max_field_length = %d, want 8000", c.Output.MaxFieldLength)
+	// SPEC §6: max_field_length defaults to 32,000 runes; §4: ./evidence.
+	if c.Output.MaxFieldLength != 32000 {
+		t.Errorf("max_field_length = %d, want 32000", c.Output.MaxFieldLength)
 	}
 	if strings.Join(c.Constraints.AllowedAttachDirs, ",") != "./evidence" {
 		t.Errorf("allowed_attach_dirs = %v, want [./evidence]", c.Constraints.AllowedAttachDirs)
@@ -189,8 +189,8 @@ func TestDiffClassifiesRisk(t *testing.T) {
 		{"listed", func(c *Config) { c.Programs.Mode = ProgramsListed }, "programs.mode all->listed", Stricter},
 		{"allowlist add", func(c *Config) { c.Programs.Allowlist = []string{"acme"} }, "programs.allowlist +acme", Looser},
 		{"sanitize standard", func(c *Config) { c.Output.Sanitization = SanitizeStandard }, "output.sanitization strict->standard", Looser},
-		{"longer fields", func(c *Config) { c.Output.MaxFieldLength = 16000 }, "output.max_field_length 8000->16000", Looser},
-		{"shorter fields", func(c *Config) { c.Output.MaxFieldLength = 4000 }, "output.max_field_length 8000->4000", Stricter},
+		{"longer fields", func(c *Config) { c.Output.MaxFieldLength = 64000 }, "output.max_field_length 32000->64000", Looser},
+		{"shorter fields", func(c *Config) { c.Output.MaxFieldLength = 4000 }, "output.max_field_length 32000->4000", Stricter},
 		{"language", func(c *Config) { c.Display.Language = LangJA }, "display.language en->ja", Neutral},
 		{"borders", func(c *Config) { c.Display.Borders = BordersASCII }, "display.borders auto->ascii", Neutral},
 		{"mouse", func(c *Config) { c.Display.Mouse = On }, "display.mouse off->on", Neutral},

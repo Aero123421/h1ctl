@@ -18,16 +18,17 @@ import (
 type fakeTerm struct {
 	out              bytes.Buffer
 	pending          []byte
-	during, after    []byte
-	afterSent        bool
+	during           []byte
+	after            []string
+	afterIdx         int
 	raw, restored    int
 	flushes, slept   int
 	sleptFor         time.Duration
 	rawErr, flushErr error
 }
 
-func newFake(pre, during, after string) *fakeTerm {
-	return &fakeTerm{pending: []byte(pre), during: []byte(during), after: []byte(after)}
+func newFake(pre, during string, after ...string) *fakeTerm {
+	return &fakeTerm{pending: []byte(pre), during: []byte(during), after: after}
 }
 
 func (f *fakeTerm) Read(p []byte) (int, error) {
@@ -49,9 +50,9 @@ func (f *fakeTerm) Raw() (func(), error) {
 func (f *fakeTerm) Flush() error {
 	f.flushes++
 	f.pending = nil
-	if !f.afterSent {
-		f.afterSent = true
-		f.pending = append(f.pending, f.after...)
+	if f.afterIdx < len(f.after) {
+		f.pending = append(f.pending, f.after[f.afterIdx]...)
+		f.afterIdx++
 	}
 	return f.flushErr
 }
@@ -74,23 +75,25 @@ func tool(t *testing.T, id tools.ID) tools.Tool {
 func TestApprove(t *testing.T) {
 	get := Prompt{Tool: tool(t, "reports.get"), Program: "acme", Summary: "--id 12345", Detail: `{"id":"12345"}`}
 	cases := []struct {
-		name       string
-		prompt     Prompt
-		pre, after string
-		want       bool
+		name  string
+		prompt Prompt
+		pre   string
+		after []string
+		want  bool
 	}{
-		{"explicit y runs", get, "", "y", true},
-		{"capital Y runs", get, "", "Y", true},
-		{"Enter cancels (default)", get, "", "\r", false},
-		{"any other key cancels", get, "", "n", false},
-		{"arrow key cancels", get, "", "\x1b[A", false},
-		{"no input cancels", get, "", "", false},
-		{"typed-ahead y is flushed", get, "y", "\r", false},
-		{"v shows the input then asks again", get, "", "vy", true},
+		{"explicit y runs", get, "", []string{"y"}, true},
+		{"capital Y runs", get, "", []string{"Y"}, true},
+		{"Enter cancels (default)", get, "", []string{"\r"}, false},
+		{"any other key cancels", get, "", []string{"n"}, false},
+		{"arrow key cancels", get, "", []string{"\x1b[A"}, false},
+		{"no input cancels", get, "", []string{""}, false},
+		{"typed-ahead y is flushed", get, "y", []string{"\r"}, false},
+		{"pasted vy flushes y after v", get, "", []string{"vy"}, false},
+		{"v shows the input then asks again", get, "", []string{"v", "y"}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFake(c.pre, "", c.after)
+			f := newFake(c.pre, "", c.after...)
 			got, err := Approve(f, c.prompt, f.sleep)
 			if err != nil {
 				t.Fatal(err)

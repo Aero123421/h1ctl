@@ -10,6 +10,7 @@ import (
 	"github.com/Aero123421/h1ctl/internal/sanitize"
 	"github.com/Aero123421/h1ctl/internal/tools"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
 )
 
 // SubmissionDelay is how long a submission approval prompt ignores keys, so a
@@ -28,9 +29,10 @@ type Prompt struct {
 	// human notices if stored credentials were swapped.
 	Account string
 	Program string
-	// Title and Severity describe what a submission tool would submit;
+	// Title, State and Severity describe what a submission tool would submit;
 	// empty when unknown.
 	Title    string
+	State    string
 	Severity string
 	// Summary is a one-line rendering of the flags; Detail is the full
 	// input shown when the human presses v.
@@ -86,10 +88,13 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 	}
 	if p.Tool.Submission() {
 		row(msg.title, orUnknown(clean(p.Title, lineOpts), msg.unknown))
-	}
-	row(msg.program, clean(p.Program, lineOpts))
-	if p.Tool.Submission() {
+		row(msg.program, orUnknown(clean(p.Program, lineOpts), msg.programUnknown))
+		if p.State != "" {
+			row(msg.state, clean(p.State, lineOpts))
+		}
 		row(msg.severity, orUnknown(clean(p.Severity, lineOpts), msg.unknown))
+	} else {
+		row(msg.program, clean(p.Program, lineOpts))
 	}
 	row(msg.input, clean(p.Summary, lineOpts)+"  "+msg.viewHint)
 	row(msg.upload, clean(p.Upload, lineOpts))
@@ -133,6 +138,9 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 			return true, nil
 		case 'v', 'V':
 			w.printf("v\n\n%s\n\n", msg.detailBlock(p.Detail, cols))
+			if err := t.Flush(); err != nil {
+				return false, fmt.Errorf("flushing terminal input: %w", err)
+			}
 		default:
 			w.printf("\n%s\n", msg.cancelled)
 			return false, nil
@@ -191,33 +199,58 @@ func ReadLine(t Terminal, prompt string, mask rune) (string, error) {
 
 	const maxLen = 4096
 	var buf []byte
-	inEscape := false
+	const (
+		escNone = iota
+		escStart
+		escSeq
+	)
+	esc := escNone
 	for {
+		if w.err != nil {
+			return "", fmt.Errorf("writing prompt: %w", w.err)
+		}
 		var b [1]byte
 		if n, err := t.Read(b[:]); n == 0 || err != nil {
 			w.printf("\n")
 			return "", ErrCancelled
 		}
 		c := b[0]
+		if c == 0x03 || c == 0x04 {
+			w.printf("\n")
+			return "", ErrCancelled
+		}
 		switch {
-		case inEscape:
-			// CSI/SS3 sequences end with a byte in 0x40..0x7E.
-			if c >= 0x40 && c <= 0x7e && c != '[' && c != 'O' {
-				inEscape = false
+		case esc == escStart:
+			if c == '[' || c == 'O' {
+				esc = escSeq
+			} else {
+				// Standalone Esc or Alt+<key>: consume at most one escaped byte
+				// unless Enter was pressed right after Esc.
+				esc = escNone
+				if c == '\r' || c == '\n' {
+					w.printf("\n")
+					return string(buf), nil
+				}
+			}
+		case esc == escSeq:
+			// CSI/SS3 sequences end with a final byte in 0x40..0x7E.
+			if c >= 0x40 && c <= 0x7e {
+				esc = escNone
 			}
 		case c == 0x1b:
-			inEscape = true
+			esc = escStart
 		case c == '\r' || c == '\n':
 			w.printf("\n")
 			return string(buf), nil
-		case c == 0x03 || c == 0x04:
-			w.printf("\n")
-			return "", ErrCancelled
 		case c == 0x7f || c == 0x08:
 			if len(buf) > 0 {
-				_, size := utf8.DecodeLastRune(buf)
+				r, size := utf8.DecodeLastRune(buf)
 				buf = buf[:len(buf)-size]
-				w.printf("\b \b")
+				cells := 1
+				if mask == 0 {
+					cells = max(1, ansi.StringWidth(string(r)))
+				}
+				w.printf("%s", strings.Repeat("\b \b", cells))
 			}
 		case c < 0x20:
 			// Ignore other control bytes.
@@ -280,19 +313,19 @@ func (w *crlfWriter) printf(format string, args ...any) {
 
 // promptMessages is the prompt text in one language.
 type promptMessages struct {
-	headerAsk, headerHuman                                 string
-	tool, account, title, program, severity, input, upload string
-	effect, unknown                                        string
-	viewHint, wait, cancelled                              string
-	runQuestion, humanQuestion                             string
-	detailStart, detailEnd                                 string
+	headerAsk, headerHuman                                        string
+	tool, account, title, program, state, severity, input, upload string
+	effect, unknown, programUnknown                               string
+	viewHint, wait, cancelled                                     string
+	runQuestion, humanQuestion                                    string
+	detailStart, detailEnd                                        string
 }
 
 // labelWidth is the display width of the widest row label, and at least 9
 // cells, so every value starts in the same column.
 func (m promptMessages) labelWidth() int {
 	w := 9
-	for _, l := range []string{m.tool, m.account, m.title, m.program, m.severity, m.input, m.upload, m.effect} {
+	for _, l := range []string{m.tool, m.account, m.title, m.program, m.state, m.severity, m.input, m.upload, m.effect} {
 		w = max(w, ansi.StringWidth(l))
 	}
 	return w
@@ -317,26 +350,36 @@ func (m promptMessages) detailBlock(detail string, cols int) string {
 const defaultWidth = 80
 
 // width returns the terminal's width in cells, or defaultWidth when it does
-// not report a usable one.
+// not report one. Narrow terminals (< 40 cols) keep their real width (clamped
+// to at least 20) so wrapCells never lets values soft-wrap onto column 0.
 func width(t Terminal) int {
 	if s, ok := t.(interface{ Width() int }); ok {
-		if w := s.Width(); w >= 40 {
-			return w
+		if w := s.Width(); w > 0 {
+			return max(20, w)
 		}
 	}
 	return defaultWidth
 }
 
+// conservativeWidth counts East Asian Ambiguous runes as 2 cells so values
+// wrap safely on both Western and CJK terminals without terminal soft-wrap
+// row forgery.
+var eastAsianWidth = &runewidth.Condition{EastAsianWidth: true}
+
+func cellWidth(s string) int {
+	return max(ansi.StringWidth(s), eastAsianWidth.StringWidth(s))
+}
+
 // wrapCells splits s, which holds no control characters, into lines of at
-// most w terminal cells (wide characters count two). It breaks at the last
-// space that fits, dropping that space, and inside a word only when the word
-// alone is wider than w.
+// most w terminal cells (wide and East Asian Ambiguous characters count two).
+// It breaks at the last space that fits, dropping that space, and inside a
+// word only when the word alone is wider than w.
 func wrapCells(s string, w int) []string {
 	var lines []string
 	var cur []rune
 	cells := 0
 	for _, r := range s {
-		rw := ansi.StringWidth(string(r))
+		rw := cellWidth(string(r))
 		if cells+rw > w && len(cur) > 0 {
 			cut, rest := len(cur), len(cur)
 			if i := lastSpace(cur); i > 0 {
@@ -344,7 +387,7 @@ func wrapCells(s string, w int) []string {
 			}
 			lines = append(lines, string(cur[:cut]))
 			cur = append([]rune(nil), cur[rest:]...)
-			cells = ansi.StringWidth(string(cur))
+			cells = cellWidth(string(cur))
 		}
 		cur = append(cur, r)
 		cells += rw
@@ -378,44 +421,48 @@ func (m promptMessages) question(t tools.Tool) string {
 func promptText(lang string) promptMessages {
 	if lang == "ja" {
 		return promptMessages{
-			headerAsk:     "h1ctl needs your OK (承認が必要です)",
-			headerHuman:   "h1ctl needs your OK (レポート提出の確認)",
-			tool:          "ツール",
-			account:       "アカウント",
-			upload:        "送信ファイル",
-			title:         "タイトル",
-			program:       "プログラム",
-			severity:      "深刻度",
-			input:         "入力",
-			effect:        "影響",
-			unknown:       "(不明)",
-			viewHint:      "(v で全体を表示)",
-			wait:          "内容を確認してください。1 秒間はキー入力を無視します。",
-			cancelled:     "キャンセルしました。何も送信していません。",
-			runQuestion:   "%s を実行しますか? y で実行、それ以外のキーでキャンセル [y/N]",
-			humanQuestion: "%s を実行してプログラムに送信しますか? y で実行、それ以外のキーでキャンセル [y/N]",
-			detailStart:   "--- full input (入力の全体、サニタイズ済み) ---",
-			detailEnd:     "--- end of input (入力ここまで) ---",
+			headerAsk:      "h1ctl needs your OK (承認が必要です)",
+			headerHuman:    "h1ctl needs your OK (レポート提出の確認)",
+			tool:           "ツール",
+			account:        "アカウント",
+			upload:         "送信ファイル",
+			title:          "タイトル",
+			program:        "プログラム",
+			state:          "状態",
+			severity:       "深刻度",
+			input:          "入力",
+			effect:         "影響",
+			unknown:        "(不明)",
+			programUnknown: "(不明 — HackerOne API が返さないため HackerOne 画面で提出先を確認してください)",
+			viewHint:       "(v で全体を表示)",
+			wait:           "内容を確認してください。1 秒間はキー入力を無視します。",
+			cancelled:      "キャンセルしました。何も送信していません。",
+			runQuestion:    "%s を実行しますか? y で実行、それ以外のキーでキャンセル [y/N]",
+			humanQuestion:  "%s を実行してプログラムに送信しますか? y で実行、それ以外のキーでキャンセル [y/N]",
+			detailStart:    "--- full input (入力の全体、サニタイズ済み) ---",
+			detailEnd:      "--- end of input (入力ここまで) ---",
 		}
 	}
 	return promptMessages{
-		headerAsk:     "h1ctl needs your OK",
-		headerHuman:   "h1ctl needs your OK: REPORT SUBMISSION",
-		tool:          "tool",
-		account:       "account",
-		upload:        "upload",
-		title:         "title",
-		program:       "program",
-		severity:      "severity",
-		input:         "input",
-		effect:        "effect",
-		unknown:       "(unknown)",
-		viewHint:      "(press v to view the full input)",
-		wait:          "Take a moment to read this. Keys are ignored for 1 second.",
-		cancelled:     "Cancelled. Nothing was sent.",
-		runQuestion:   "Run %s? y runs it, any other key cancels [y/N]",
-		humanQuestion: "Run %s and send it to the program? y runs it, any other key cancels [y/N]",
-		detailStart:   "--- full input (sanitized) ---",
-		detailEnd:     "--- end of input ---",
+		headerAsk:      "h1ctl needs your OK",
+		headerHuman:    "h1ctl needs your OK: REPORT SUBMISSION",
+		tool:           "tool",
+		account:        "account",
+		upload:         "upload",
+		title:          "title",
+		program:        "program",
+		state:          "state",
+		severity:       "severity",
+		input:          "input",
+		effect:         "effect",
+		unknown:        "(unknown)",
+		programUnknown: "(unknown — not returned by HackerOne; verify target program on HackerOne)",
+		viewHint:       "(press v to view the full input)",
+		wait:           "Take a moment to read this. Keys are ignored for 1 second.",
+		cancelled:      "Cancelled. Nothing was sent.",
+		runQuestion:    "Run %s? y runs it, any other key cancels [y/N]",
+		humanQuestion:  "Run %s and send it to the program? y runs it, any other key cancels [y/N]",
+		detailStart:    "--- full input (sanitized) ---",
+		detailEnd:      "--- end of input ---",
 	}
 }

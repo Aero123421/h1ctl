@@ -95,11 +95,11 @@ func TestSettingsChoicesAreStagedAndPreviewed(t *testing.T) {
 	h.contains("[3 設定]", "表示")
 	h.selectSetting(setFieldLen)
 	h.press("right")
-	if got := h.m.st.draft.Output.MaxFieldLength; got != 16000 {
-		t.Errorf("max field length = %d, want 16000", got)
+	if got := h.m.st.draft.Output.MaxFieldLength; got != 64000 {
+		t.Errorf("max field length = %d, want 64000", got)
 	}
 	h.press("s")
-	h.contains("output.max_field_length", "8000 -> 16000", "display.language", "en -> ja")
+	h.contains("output.max_field_length", "32000 -> 64000", "display.language", "en -> ja")
 }
 
 func TestSettingsLoginLogoutAndConnection(t *testing.T) {

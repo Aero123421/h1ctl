@@ -52,7 +52,14 @@ func asciiGlyphs(b config.Borders, getenv func(string) string) bool {
 		return true
 	}
 	switch getenv("TERM") {
-	case "", "linux", "dumb":
+	case "linux", "dumb":
+		return true
+	case "":
+		// Windows Terminal and modern terminal emulators on Windows omit
+		// POSIX TERM/LANG while natively supporting UTF-8 box drawing.
+		if getenv("WT_SESSION") != "" || getenv("TERM_PROGRAM") != "" {
+			return false
+		}
 		return true
 	}
 	locale := ""

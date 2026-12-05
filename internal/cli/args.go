@@ -7,11 +7,11 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/Aero123421/h1ctl/internal/h1api"
 	"github.com/Aero123421/h1ctl/internal/policy"
+	"github.com/Aero123421/h1ctl/internal/sanitize"
 	"github.com/Aero123421/h1ctl/internal/tools"
 )
 
@@ -86,6 +86,9 @@ func parseToolArgs(t tools.Tool, argv []string) (*invocation, error) {
 			continue
 		}
 		v := *strs[p.Name]
+		if (p.In == tools.InBody || p.In == tools.InAttachment) && strings.TrimSpace(v) == "" {
+			return nil, usage("--%s must not be empty", p.Name)
+		}
 		if err := checkText(p.Name, v); err != nil {
 			return nil, err
 		}
@@ -96,18 +99,23 @@ func parseToolArgs(t tools.Tool, argv []string) (*invocation, error) {
 	}
 
 	for _, p := range t.Params {
-		v := *strs[p.Name]
 		if !set[p.Name] || p.Kind == tools.KindBoolean {
 			continue
 		}
+		v := *strs[p.Name]
 		switch p.In {
 		case tools.InPath:
-			inv.path[p.API] = v
 			if p.Name == "program" {
-				inv.program = tools.NormalizeHandle(v)
+				h := tools.NormalizeHandle(v)
+				inv.path[p.API] = h
+				inv.program = h
+			} else {
+				inv.path[p.API] = v
 			}
 		case tools.InQuery:
-			inv.query.Set(p.API, v)
+			if v != "" {
+				inv.query.Set(p.API, v)
+			}
 		case tools.InBodyField:
 			inv.program = tools.NormalizeHandle(v)
 		case tools.InAttachment:
@@ -146,7 +154,7 @@ func (inv *invocation) parseOptions(t tools.Tool, set map[string]bool, strs map[
 	if inv.page.Number, err = num(tools.OptionPage.Name, 1, 1_000_000); err != nil {
 		return err
 	}
-	if inv.page.Size, err = num(tools.OptionPageSize.Name, 1, tools.MaxPageSize); err != nil {
+	if inv.page.Size, err = num(tools.OptionPageSize.Name, 1, t.EffectiveMaxPageSize()); err != nil {
 		return err
 	}
 	if inv.page.MaxItems, err = num(tools.OptionMaxItems.Name, 1, tools.MaxMaxItems); err != nil {
@@ -168,10 +176,8 @@ func checkText(name, v string) error {
 	if !utf8.ValidString(v) {
 		return usage("--%s is not valid UTF-8", name)
 	}
-	for _, r := range v {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || (r >= 0xE0000 && r <= 0xE007F) {
-			return usage("--%s contains a control or invisible character (%U)", name, r)
-		}
+	if out, _ := sanitize.String(v, sanitize.Options{Level: sanitize.Strict, SingleLine: true}); out != v {
+		return usage("--%s contains a control or invisible character", name)
 	}
 	return nil
 }

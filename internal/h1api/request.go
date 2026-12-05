@@ -89,6 +89,9 @@ func newPlan(call Call, preview bool) (*plan, error) {
 		if v == "" || strings.Trim(v, ".") == "" {
 			pathErr = fmt.Errorf("h1api: %s: invalid or missing path value for {%s}", t.ID, name)
 		}
+		if name == "handle" {
+			v = tools.NormalizeHandle(v)
+		}
 		return url.PathEscape(v)
 	})
 	if pathErr != nil {
@@ -165,6 +168,9 @@ func validUploadPreview(u *Upload) error {
 		return fmt.Errorf("upload file name %q must be a plain base name", u.FileName)
 	}
 	if u.ContentType != "" {
+		if strings.ContainsFunc(u.ContentType, unicode.IsControl) {
+			return fmt.Errorf("invalid upload content type %q", u.ContentType)
+		}
 		if _, _, err := mime.ParseMediaType(u.ContentType); err != nil {
 			return fmt.Errorf("invalid upload content type %q", u.ContentType)
 		}
@@ -173,19 +179,21 @@ func validUploadPreview(u *Upload) error {
 }
 
 // pageQuery returns the query for one request. idAfter, when non-empty, is
-// the structured scopes filter[id__gt] cursor.
+// the structured scopes filter[id__gt] cursor (omitting page[number] per
+// HackerOne's keyset pagination contract).
 func (p *plan) pageQuery(number, size int, idAfter string) url.Values {
 	if !p.tool.Paginated {
 		return p.query
 	}
 	q := make(url.Values, len(p.query)+3)
 	for k, v := range p.query {
-		q[k] = v
+		q[k] = append([]string(nil), v...)
 	}
-	q.Set("page[number]", strconv.Itoa(number))
 	q.Set("page[size]", strconv.Itoa(size))
 	if idAfter != "" {
 		q.Set("filter[id__gt]", idAfter)
+	} else {
+		q.Set("page[number]", strconv.Itoa(number))
 	}
 	return q
 }
@@ -207,7 +215,7 @@ func PreviewCall(call Call) (Preview, error) {
 	}
 	query := p.query
 	if p.tool.Paginated {
-		pg, err := normalizePaging(call.Page)
+		pg, err := normalizePaging(p.tool, call.Page)
 		if err != nil {
 			return Preview{}, err
 		}
@@ -231,10 +239,15 @@ func PreviewCall(call Call) (Preview, error) {
 	return pv, nil
 }
 
-// declaredContentType is the caller's type, else the one the extension
-// implies, else "".
+// declaredContentType is the caller's type (canonicalized), else the one the
+// extension implies, else "".
 func declaredContentType(u *Upload) string {
 	if u.ContentType != "" {
+		if mt, params, err := mime.ParseMediaType(u.ContentType); err == nil {
+			if formatted := mime.FormatMediaType(mt, params); formatted != "" {
+				return formatted
+			}
+		}
 		return u.ContentType
 	}
 	return mime.TypeByExtension(filepath.Ext(u.FileName))

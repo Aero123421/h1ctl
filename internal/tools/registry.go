@@ -1,6 +1,9 @@
 package tools
 
-import "net/http"
+import (
+	"net/http"
+	"strconv"
+)
 
 // Pagination and output limits shared by the CLI, the API client and the JSON
 // Schemas. They are part of the documented contract.
@@ -10,8 +13,9 @@ const (
 	DefaultMaxItems = 500
 	MaxMaxItems     = 50000
 	// ScopesPageWindow is the most structured scopes HackerOne serves through
-	// page[number]; past it, pagination must switch to filter[id__gt].
-	ScopesPageWindow = 10000
+	// page[number] (page[number]*page[size] <= 9999); past it, pagination must
+	// switch to filter[id__gt].
+	ScopesPageWindow = 9999
 	// MaxQueryLen bounds free-text query parameters.
 	MaxQueryLen = 1000
 )
@@ -125,7 +129,7 @@ var registry = []Tool{
 	{
 		ID: "hacktivity.search", Category: PublicRead, Method: http.MethodGet,
 		Path: "/v1/hackers/hacktivity", Default: Allow, Scope: ScopeNone,
-		Paginated: true, Untrusted: true, RateClass: RateRead,
+		Paginated: true, MaxPageSize: 50, OmitNextLink: true, Untrusted: true, RateClass: RateRead,
 		Params: []Param{
 			{
 				Name: "query", Kind: KindString, In: InQuery, API: "queryString", MaxLen: MaxQueryLen,
@@ -453,7 +457,14 @@ var (
 func (t Tool) Options() []Param {
 	opts := []Param{OptionFields}
 	if t.Paginated {
-		opts = append(opts, OptionPage, OptionPageSize, OptionAll, OptionMaxItems)
+		pageSize := OptionPageSize
+		if m := t.EffectiveMaxPageSize(); m != MaxPageSize {
+			pageSize.Description = Text{
+				EN: "Items per page, 1-" + strconv.Itoa(m) + " (default " + strconv.Itoa(DefaultPageSize) + ")",
+				JA: "1 ページの件数。1-" + strconv.Itoa(m) + " (既定値 " + strconv.Itoa(DefaultPageSize) + ")",
+			}
+		}
+		opts = append(opts, OptionPage, pageSize, OptionAll, OptionMaxItems)
 	}
 	return append(opts, OptionDryRun)
 }

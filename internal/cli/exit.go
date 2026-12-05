@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -131,6 +132,13 @@ func asFailure(err error) *failure {
 			code = codeProtocol
 		}
 		return &failure{code: code, message: apiErr.Error(), hint: apiErr.Hint, details: apiErr.Details}
+	}
+	if errors.Is(err, context.Canceled) {
+		return fail(codeCancelled, "interrupted")
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fail(codeNetwork, "request timed out").withHint(
+			"Check your network connection and the proxy set in h1ctl config (HTTP_PROXY and HTTPS_PROXY are ignored).")
 	}
 	return fail(codeInternal, "%v", err)
 }

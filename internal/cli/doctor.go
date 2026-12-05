@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 
 	"github.com/Aero123421/h1ctl/internal/config"
 )
@@ -26,14 +27,15 @@ const (
 // the audit chain and API connectivity. It exits non-zero with the most
 // relevant code when any check fails.
 func (a *app) runDoctor(args []string) int {
-	if f := parseFlags(newFlagSet("doctor"), args); f != nil {
+	if help, f := parseFlags(newFlagSet("doctor"), args); help {
+		a.printCommandHelp(a.env.Stdout, "doctor")
+		return ExitOK
+	} else if f != nil {
 		return a.fail("doctor", f, nil)
 	}
 	loaded := a.store.Load()
 	c := a.credentials()
-	checks := []check{a.checkKeychain(loaded, c), checkConfig(loaded, a.store)}
-	checks = append(checks, a.checkPermissions()...)
-	checks = append(checks, a.checkAudit(), a.checkCredentials(c), a.checkAPI(loaded, c))
+	checks := []check{a.checkKeychain(loaded, c), checkConfig(loaded, a.store), a.checkPermissions(), a.checkAudit(), a.checkCredentials(loaded, c), a.checkAPI(loaded, c)}
 
 	var failed *check
 	for i := range checks {
@@ -52,13 +54,11 @@ func (a *app) runDoctor(args []string) int {
 
 func (a *app) checkKeychain(l config.Loaded, c creds) check {
 	switch {
-	case l.State == config.StateNoKeychain || config.IsUnavailable(c.err):
-		detail := l.Problem
-		if detail == "" && c.err != nil {
-			detail = c.err.Error()
-		}
-		return check{Name: "keychain", Status: statusWarn, Detail: detail + "; h1ctl runs read-only with defaults"}
-	case l.State == config.StateUnverifiable:
+	case l.State == config.StateNoKeychain:
+		return check{Name: "keychain", Status: statusWarn, Detail: l.Problem + "; h1ctl runs read-only with defaults"}
+	case config.IsUnavailable(c.err):
+		return check{Name: "keychain", Status: statusWarn, Detail: c.err.Error()}
+	case l.State == config.StateUnverifiable && strings.Contains(l.Problem, "keychain"):
 		return check{Name: "keychain", Status: statusFail, Detail: l.Problem, code: "config_unverifiable"}
 	}
 	return check{Name: "keychain", Status: statusOK, Detail: "the OS keychain is reachable"}
@@ -80,23 +80,23 @@ func checkConfig(l config.Loaded, s config.Store) check {
 	return check{Name: "config", Status: statusFail, code: "config_unverifiable", Detail: l.Problem}
 }
 
-func (a *app) checkPermissions() []check {
-	var out []check
+func (a *app) checkPermissions() check {
+	var issues []string
 	for _, p := range []string{a.store.Dir, a.store.ConfigPath(), a.store.AuditPath()} {
 		ok, detail, err := config.CheckPrivate(p)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
-			out = append(out, check{Name: "permissions", Status: statusWarn, Detail: fmt.Sprintf("%s: %v", p, err)})
+			issues = append(issues, fmt.Sprintf("%s: %v", p, err))
 		case !ok:
-			out = append(out, check{Name: "permissions", Status: statusWarn, Detail: p + ": " + detail})
+			issues = append(issues, p+": "+detail)
 		}
 	}
-	if len(out) == 0 {
-		out = append(out, check{Name: "permissions", Status: statusOK, Detail: "config directory and files are owner-only"})
+	if len(issues) == 0 {
+		return check{Name: "permissions", Status: statusOK, Detail: "config directory and files are owner-only"}
 	}
-	return out
+	return check{Name: "permissions", Status: statusWarn, Detail: strings.Join(issues, "; ")}
 }
 
 func (a *app) checkAudit() check {
@@ -111,10 +111,12 @@ func (a *app) checkAudit() check {
 	return check{Name: "audit", Status: statusOK, Detail: fmt.Sprintf("hash chain verified (%d entries)", res.Entries)}
 }
 
-func (a *app) checkCredentials(c creds) check {
+func (a *app) checkCredentials(l config.Loaded, c creds) check {
 	switch {
 	case c.err != nil && !config.IsUnavailable(c.err):
 		return check{Name: "credentials", Status: statusFail, code: codeAuthRequired, Detail: c.err.Error()}
+	case c.err != nil && l.State != config.StateNoKeychain:
+		return check{Name: "credentials", Status: statusWarn, Detail: "could not read credentials from keychain: " + c.err.Error()}
 	case c.source == config.SourceEnv:
 		return check{Name: "credentials", Status: statusWarn,
 			Detail: "using " + config.EnvUsername + "/" + config.EnvToken + " (" + c.creds.Username + "); read-only mode is forced"}
@@ -125,6 +127,9 @@ func (a *app) checkCredentials(c creds) check {
 }
 
 func (a *app) checkAPI(l config.Loaded, c creds) check {
+	if l.State.FailsClosed() {
+		return check{Name: "api", Status: statusWarn, Detail: "skipped: config failed verification"}
+	}
 	if c.source == config.SourceNone {
 		return check{Name: "api", Status: statusWarn, Detail: "skipped: no credentials"}
 	}

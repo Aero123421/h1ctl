@@ -11,12 +11,12 @@
  ▎ ****************WXYZ_                                                       
  
  Create a Hacker API token at hackerone.com/settings/api_token/edit
+   Skip login for now (set proxy or log in later)
  
  ▎ HackerOne rejected these credentials (401).                                 
  ▎ - The username is the API token identifier, not your email address.         
  ▎ - Create a Hacker API token at hackerone.com/settings/api_token/edit        
  ▎ - Organization (Customer API) tokens do not work with the Hacker API.       
-
 
 
 

@@ -293,6 +293,12 @@ type Tool struct {
 	Resource Resource
 	// Paginated tools accept --page, --page-size, --all and --max-items.
 	Paginated bool
+	// MaxPageSize caps page[size] for this tool; 0 means the registry default
+	// MaxPageSize (100). Hacktivity caps live responses at 50 per page.
+	MaxPageSize int
+	// OmitNextLink marks paginated tools whose live HackerOne responses omit
+	// links.next even when further pages exist (e.g. hacktivity).
+	OmitNextLink bool
 	// Untrusted tools return third-party text and get meta.untrusted=true.
 	Untrusted bool
 	// StripAccountFields tools return objects that mix public data with
@@ -320,6 +326,14 @@ func (t Tool) CLIPath() string { return t.ID.Group() + " " + t.ID.Action() }
 
 // HourlyCap returns the tool's hourly execution cap.
 func (t Tool) HourlyCap() int { return t.Category.HourlyCap() }
+
+// EffectiveMaxPageSize returns the largest page[size] accepted by t.
+func (t Tool) EffectiveMaxPageSize() int {
+	if t.MaxPageSize > 0 {
+		return t.MaxPageSize
+	}
+	return MaxPageSize
+}
 
 // Param returns the tool-specific parameter with the given flag name.
 func (t Tool) Param(name string) (Param, bool) {

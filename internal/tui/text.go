@@ -206,7 +206,9 @@ func (f *field) key(msg tea.KeyPressMsg) bool {
 		}
 		return true
 	}
-	if msg.Mod&(tea.ModCtrl|tea.ModAlt) != 0 || msg.Text == "" {
+	// On Windows, AltGr is reported as Ctrl+Alt with non-empty printable Text.
+	isAltGr := msg.Mod&(tea.ModCtrl|tea.ModAlt) == (tea.ModCtrl | tea.ModAlt)
+	if (!isAltGr && msg.Mod&(tea.ModCtrl|tea.ModAlt) != 0) || msg.Text == "" {
 		return false
 	}
 	f.insert(msg.Text)

@@ -22,6 +22,9 @@ func (a *app) runAuth(args []string) int {
 		return a.fail("auth", usage("missing subcommand: login, logout or status"), nil)
 	}
 	switch args[0] {
+	case "-h", "--help", "help":
+		a.printCommandHelp(a.env.Stdout, "auth")
+		return ExitOK
 	case "login":
 		return a.runLogin(args[1:])
 	case "logout":
@@ -41,8 +44,20 @@ func (a *app) runLogin(args []string) int {
 	fs := newFlagSet(event)
 	fromStdin := fs.Bool("stdin", false, "read credentials from stdin")
 	username := fs.String("username", "", "API username (token identifier)")
-	if f := parseFlags(fs, args); f != nil {
+	if help, f := parseFlags(fs, args); help {
+		a.printCommandHelp(a.env.Stdout, "auth login")
+		return ExitOK
+	} else if f != nil {
 		return a.fail(event, f, nil)
+	}
+	// Fail fast before prompting or calling HackerOne if the OS keychain is unavailable.
+	if _, err := config.LoadCredentials(a.env.Keyring); config.IsUnavailable(err) {
+		f := fail(codeKeychainUnavailable, "cannot access the OS keychain: %v", err).withHint(
+			"For headless or CI use, set " + config.EnvUsername + " and " + config.EnvToken +
+				" instead (h1ctl then runs read-only).")
+		code := a.fail(event, f, nil)
+		a.record(audit.Entry{Tool: event, Decision: audit.DecisionNone, Reason: f.code, Outcome: audit.OutcomeError, ExitCode: code}, nil)
+		return code
 	}
 	var creds config.Credentials
 	var f *failure
@@ -62,7 +77,15 @@ func (a *app) runLogin(args []string) int {
 		a.record(audit.Entry{Tool: event, Decision: audit.DecisionNone, Reason: f.code, Outcome: audit.OutcomeError, ExitCode: code}, nil)
 		return code
 	}
-	out := a.ok(event, map[string]any{"logged_in": true, "username": creds.Username, "source": config.SourceKeychain}, nil, nil)
+	if a.store.Load().State == config.StateFirstRun {
+		_ = a.store.Bind()
+	}
+	data := map[string]any{"logged_in": true, "username": creds.Username, "source": config.SourceKeychain}
+	if _, ok, _ := config.CredentialsFromEnv(a.env.Getenv); ok {
+		data["active_source"] = config.SourceEnv
+		data["note"] = config.EnvUsername + "/" + config.EnvToken + " are set in the environment and take precedence over the keychain (forcing read-only mode)"
+	}
+	out := a.ok(event, data, nil, nil)
 	a.record(audit.Entry{Tool: event, Decision: audit.DecisionNone, Outcome: audit.OutcomeOK, ExitCode: ExitOK}, out)
 	return ExitOK
 }
@@ -79,6 +102,9 @@ func readStdinCredentials(r io.Reader, username string) (config.Credentials, *fa
 		if l := strings.TrimSpace(sc.Text()); l != "" {
 			lines = append(lines, l)
 		}
+	}
+	if err := sc.Err(); err != nil {
+		return config.Credentials{}, usage("--stdin: reading credentials: %v", err)
 	}
 	want := 2
 	if username != "" {
@@ -206,7 +232,10 @@ func (a *app) verifyCredentials(ctx context.Context, c config.Credentials) *fail
 
 func (a *app) runLogout(args []string) int {
 	const event = "auth.logout"
-	if f := parseFlags(newFlagSet(event), args); f != nil {
+	if help, f := parseFlags(newFlagSet(event), args); help {
+		a.printCommandHelp(a.env.Stdout, "auth logout")
+		return ExitOK
+	} else if f != nil {
 		return a.fail(event, f, nil)
 	}
 	existing, err := config.LoadCredentials(a.env.Keyring)
@@ -232,8 +261,10 @@ func (a *app) runLogout(args []string) int {
 		a.record(audit.Entry{Tool: event, Decision: audit.DecisionNone, Reason: f.code, Outcome: audit.OutcomeError, ExitCode: code}, nil)
 		return code
 	}
-	data := map[string]any{"logged_in": false}
+	data := map[string]any{"logged_in": false, "keychain_cleared": true}
 	if _, ok, _ := config.CredentialsFromEnv(a.env.Getenv); ok {
+		data["logged_in"] = true
+		data["source"] = config.SourceEnv
 		data["note"] = config.EnvUsername + "/" + config.EnvToken + " are still set in the environment"
 	}
 	out := a.ok(event, data, nil, nil)
@@ -243,7 +274,10 @@ func (a *app) runLogout(args []string) int {
 
 func (a *app) runAuthStatus(args []string) int {
 	const event = "auth.status"
-	if f := parseFlags(newFlagSet(event), args); f != nil {
+	if help, f := parseFlags(newFlagSet(event), args); help {
+		a.printCommandHelp(a.env.Stdout, "auth status")
+		return ExitOK
+	} else if f != nil {
 		return a.fail(event, f, nil)
 	}
 	loaded := a.store.Load()

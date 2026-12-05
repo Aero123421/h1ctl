@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Aero123421/h1ctl/internal/audit"
 	"github.com/Aero123421/h1ctl/internal/config"
@@ -19,7 +20,10 @@ import (
 // runConfig opens the TUI. Policy can only change here, and only with a
 // human at an interactive terminal.
 func (a *app) runConfig(args []string) int {
-	if f := parseFlags(newFlagSet("config"), args); f != nil {
+	if help, f := parseFlags(newFlagSet("config"), args); help {
+		a.printCommandHelp(a.env.Stdout, "config")
+		return ExitOK
+	} else if f != nil {
 		return a.fail("config", f, nil)
 	}
 	if !a.canOpenTUI() {
@@ -49,21 +53,31 @@ var _ tui.Backend = (*backend)(nil)
 func (b *backend) Load() config.Loaded { return b.a.store.Load() }
 
 func (b *backend) Save(cfg config.Config, expectedRevision uint64) (config.Config, error) {
+	started := b.a.env.Now()
 	before := b.a.store.Load().Config
 	saved, err := b.a.store.Save(cfg, expectedRevision)
-	b.recordConfig("config.save", before, saved, err)
+	after := saved
+	if err != nil {
+		after = cfg
+	}
+	b.recordConfig("config.save", started, before, after, err)
 	return saved, err
 }
 
 func (b *backend) Recover(cfg config.Config) (config.Config, error) {
+	started := b.a.env.Now()
 	saved, err := b.a.store.Recover(cfg)
-	b.recordConfig("config.recover", config.Default(), saved, err)
+	after := saved
+	if err != nil {
+		after = cfg
+	}
+	b.recordConfig("config.recover", started, config.Default(), after, err)
 	return saved, err
 }
 
 // recordConfig audits a config write; the input digest covers the change
 // list so the log shows that something changed without what.
-func (b *backend) recordConfig(event string, before, after config.Config, err error) {
+func (b *backend) recordConfig(event string, started time.Time, before, after config.Config, err error) {
 	e := audit.Entry{Tool: event, Decision: audit.DecisionNone, Outcome: audit.OutcomeOK}
 	var parts []string
 	for _, c := range config.Diff(before, after) {
@@ -73,7 +87,14 @@ func (b *backend) recordConfig(event string, before, after config.Config, err er
 	if err != nil {
 		e.Outcome, e.Reason, e.ExitCode = audit.OutcomeError, codeInternal, ExitInternal
 	}
-	b.a.record(e, nil)
+	b.recordOp(e, started)
+}
+
+// recordOp appends an audit entry for one interactive TUI action with its own
+// duration, avoiding raw stderr writes while Bubble Tea owns the alt-screen.
+func (b *backend) recordOp(e audit.Entry, started time.Time) {
+	e.DurationMS = b.a.env.Now().Sub(started).Milliseconds()
+	_, _ = b.a.log.Append(e)
 }
 
 func (b *backend) Account() (tui.Account, error) {
@@ -85,6 +106,7 @@ func (b *backend) Account() (tui.Account, error) {
 }
 
 func (b *backend) Login(ctx context.Context, c config.Credentials) (tui.Account, error) {
+	started := b.a.env.Now()
 	c = config.TrimCredentials(c.Username, c.Token)
 	if err := c.Validate(); err != nil {
 		return tui.Account{}, err
@@ -93,20 +115,26 @@ func (b *backend) Login(ctx context.Context, c config.Credentials) (tui.Account,
 	e := audit.Entry{Tool: "auth.login", Decision: audit.DecisionNone, Outcome: audit.OutcomeOK}
 	if f != nil {
 		e.Outcome, e.Reason, e.ExitCode = audit.OutcomeError, f.code, exitFor(f.code)
-		b.a.record(e, nil)
+		b.recordOp(e, started)
 		return tui.Account{}, tuiError(f)
 	}
-	b.a.record(e, nil)
-	return tui.Account{LoggedIn: true, Username: c.Username, Source: config.SourceKeychain}, nil
+	if b.a.store.Load().State == config.StateFirstRun {
+		_ = b.a.store.Bind()
+	}
+	b.recordOp(e, started)
+	// Re-resolve active credentials so H1_USERNAME/H1_API_TOKEN env overrides
+	// remain accurately reported as env / forced read-only in the TUI header.
+	return b.Account()
 }
 
 func (b *backend) Logout() error {
+	started := b.a.env.Now()
 	err := config.DeleteCredentials(b.a.env.Keyring)
 	e := audit.Entry{Tool: "auth.logout", Decision: audit.DecisionNone, Outcome: audit.OutcomeOK}
 	if err != nil {
 		e.Outcome, e.Reason, e.ExitCode = audit.OutcomeError, codeKeychainUnavailable, ExitAuth
 	}
-	b.a.record(e, nil)
+	b.recordOp(e, started)
 	return err
 }
 
@@ -143,15 +171,25 @@ func (b *backend) Programs(ctx context.Context) ([]tui.Program, error) {
 		if !ok {
 			continue
 		}
-		h, _ := m["handle"].(string)
+		h := sanitizedString(m["handle"])
 		if !tools.ValidHandle(h) {
 			continue
 		}
-		name, _ := m["name"].(string)
+		name := sanitizedString(m["name"])
 		out = append(out, tui.Program{Handle: tools.NormalizeHandle(h), Name: name})
 	}
 	slices.SortFunc(out, func(x, y tui.Program) int { return strings.Compare(x.Handle, y.Handle) })
 	return out, nil
+}
+
+func sanitizedString(v any) string {
+	switch s := v.(type) {
+	case string:
+		return s
+	case sanitize.Truncated:
+		return string(s)
+	}
+	return ""
 }
 
 func (b *backend) AuditEntries(limit int) ([]audit.Entry, error) {

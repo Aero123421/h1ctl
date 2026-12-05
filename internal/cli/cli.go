@@ -108,7 +108,7 @@ func Run(ctx context.Context, env Env) int {
 	a.log = audit.Open(a.store.AuditPath())
 	a.log.Now = env.Now
 	code := ExitInternal
-	if env.ConfigDir == "" {
+	if env.ConfigDir == "" && !needsNoConfigDir(env.Args) {
 		code = a.fail("", fail(codeInternal, "cannot determine the user config directory"), nil)
 	} else {
 		code = a.dispatch(env.Args)
@@ -118,6 +118,19 @@ func Run(ctx context.Context, env Env) int {
 		return ExitInternal
 	}
 	return code
+}
+
+// needsNoConfigDir reports whether args invoke a pure-info command that works
+// even when HOME / XDG_CONFIG_HOME is unset.
+func needsNoConfigDir(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "-h", "--help", "help", "-v", "--version", "version", "guide":
+		return true
+	}
+	return false
 }
 
 // canOpenTUI reports whether the configuration TUI may start: stdin and
@@ -138,7 +151,7 @@ func (a *app) dispatch(args []string) int {
 	case "-h", "--help", "help":
 		return a.runHelp(rest)
 	case "-v", "--version":
-		return a.runVersion(nil)
+		return a.runVersion(rest)
 	case "version":
 		return a.runVersion(rest)
 	case "config":
@@ -222,7 +235,7 @@ func (a *app) client(c creds, cfg config.Config) (*h1api.Client, *failure) {
 	}
 	// Every h1ctl process of the account shares HackerOne's rate windows
 	// through a state file in the config directory.
-	opts := h1api.Options{UserAgent: "h1ctl/" + a.env.Build.Version, RateStateDir: a.env.ConfigDir}
+	opts := h1api.Options{UserAgent: "h1ctl/" + versionInfo(a.env.Build).Version, RateStateDir: a.env.ConfigDir}
 	if cfg.Network.ProxyURL != "" {
 		u, err := config.ParseProxyURL(cfg.Network.ProxyURL)
 		if err != nil {

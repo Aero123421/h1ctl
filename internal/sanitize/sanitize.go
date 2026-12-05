@@ -151,7 +151,7 @@ func classify(s string, i int, strict, single bool, buf *[maxEscape]byte) (rep [
 	switch {
 	case r == utf8.RuneError && n == 1:
 		return appendByteEscape(buf[:0], c), 1
-	case escapes(r, strict):
+	case escapes(r, strict) || (single && (r == 0x2028 || r == 0x2029)):
 		return appendRuneEscape(buf[:0], r), n
 	}
 	return nil, n

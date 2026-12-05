@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Aero123421/h1ctl/internal/audit"
 	"github.com/Aero123421/h1ctl/internal/h1api"
 	"github.com/Aero123421/h1ctl/internal/policy"
-	"github.com/Aero123421/h1ctl/internal/sanitize"
 	"github.com/Aero123421/h1ctl/internal/tools"
 )
 
@@ -22,8 +22,13 @@ type target struct {
 	// compared with the allowlist and never shown to the agent.
 	programID string
 	problem   string // why program is unknown
-	title     string // sanitized, for human-only prompts
-	severity  string
+	title     string // raw; sanitized once by tty.Approve
+	state     string // intent/report state when fetched
+	severity  string // raw; sanitized once by tty.Approve
+	verified  bool   // lookup returned 200 OK with a matching resource
+	// detail carries sanitized-at-render fetched fields (title, state,
+	// metadata, description) for the approval prompt's "v" view on intents.submit.
+	detail map[string]any
 }
 
 // lookupTool names internal lookups in the audit log. Each entry's reason is
@@ -50,23 +55,13 @@ type lookupError struct {
 func (e *lookupError) Error() string { return e.problem }
 func (e *lookupError) Unwrap() error { return e.err }
 
-var displayOpts = sanitize.Options{Level: sanitize.Strict, MaxFieldLength: 300}
-
-// resolveTarget determines the program (and display details) for inv. For
-// resource-scoped tools it reads the report or intent and, when HackerOne
-// names the program only by ID, the program list. These read-only lookups
-// never output what they read, and each one is budgeted (see lookup).
-//
-// A failed lookup is a *lookupError. Authentication failures, an exhausted
-// lookup budget and an audit log that cannot record the lookup are returned
-// as they are. A target that names no usable program has problem set.
 func (a *app) resolveTarget(cl *h1api.Client, inv *invocation) (target, error) {
 	t := inv.tool
 	if t.Scope != tools.ScopeResource {
-		tg := target{program: inv.program}
+		tg := target{program: inv.program, verified: inv.program != ""}
 		if inv.attrs != nil {
-			tg.title = displayString(inv.attrs["title"])
-			tg.severity = displayString(inv.attrs["severity_rating"])
+			tg.title = rawString(inv.attrs["title"])
+			tg.severity = rawString(inv.attrs["severity_rating"])
 		}
 		if t.Scope == tools.ScopeHandle && tg.program == "" {
 			tg.problem = "the call names no program"
@@ -85,12 +80,21 @@ func (a *app) resolveTarget(cl *h1api.Client, inv *invocation) (target, error) {
 		return target{}, lookupFailed(err, what)
 	}
 	flat, _ := h1api.Flatten(res.Data).(map[string]any)
-	tg := target{program: handleOf(flat), title: displayString(flat["title"]), severity: severityOf(flat)}
+	if flat == nil || idString(flat["id"]) != inv.path["id"] {
+		return target{problem: fmt.Sprintf("HackerOne returned an empty or mismatched response for %s", what)}, nil
+	}
+	tg := target{
+		program:  handleOf(flat),
+		title:    rawString(flat["title"]),
+		state:    rawString(flat["state"]),
+		severity: severityOf(flat),
+		verified: rawString(flat["title"]) != "" || rawString(flat["state"]) != "",
+		detail:   intentDetail(flat),
+	}
 	if tg.program != "" {
 		return tg, nil
 	}
-	prog, _ := flat["program"].(map[string]any)
-	id := idString(prog["id"])
+	id := programIDOf(flat)
 	if !tools.ValidID(id) {
 		tg.problem = fmt.Sprintf("HackerOne did not say which program %s belongs to", what)
 		return tg, nil
@@ -172,10 +176,18 @@ func lookupFailed(err error, what string) error {
 }
 
 // handleOf returns the normalized program handle a flattened report or
-// intent names in program.handle, team_handle or program_handle, or "".
+// intent names in canonical program/team relationships or top-level handle
+// attributes. It deliberately ignores LLM-extracted attributes.metadata.* to
+// prevent agent-written descriptions from spoofing program identity.
 func handleOf(flat map[string]any) string {
-	prog, _ := flat["program"].(map[string]any)
-	for _, v := range []any{prog["handle"], flat["team_handle"], flat["program_handle"]} {
+	candidates := make([]any, 0, 6)
+	for _, key := range []string{"program", "team", "rel_program", "rel_team"} {
+		if m, ok := flat[key].(map[string]any); ok && isProgramRef(m) {
+			candidates = append(candidates, m["handle"])
+		}
+	}
+	candidates = append(candidates, flat["team_handle"], flat["program_handle"])
+	for _, v := range candidates {
 		if h, ok := v.(string); ok && tools.ValidHandle(h) {
 			return tools.NormalizeHandle(h)
 		}
@@ -183,22 +195,59 @@ func handleOf(flat map[string]any) string {
 	return ""
 }
 
+// programIDOf returns a canonical numeric program/team ID from flat, or "".
+func programIDOf(flat map[string]any) string {
+	for _, key := range []string{"program", "team", "rel_program", "rel_team"} {
+		if m, ok := flat[key].(map[string]any); ok && isProgramRef(m) {
+			if id := idString(m["id"]); tools.ValidID(id) {
+				return id
+			}
+		}
+	}
+	for _, key := range []string{"program_id", "team_id"} {
+		if id := idString(flat[key]); tools.ValidID(id) {
+			return id
+		}
+	}
+	return ""
+}
+
+func isProgramRef(m map[string]any) bool {
+	typ, _ := m["type"].(string)
+	return typ == "" || typ == "program" || typ == "team"
+}
+
+// intentDetail extracts the human-reviewable fields of a fetched report intent
+// for the approval prompt's "v" view.
+func intentDetail(flat map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, k := range []string{"title", "state", "description", "metadata", "job_status_by_type"} {
+		if v, ok := flat[k]; ok && v != nil {
+			out[k] = v
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // severityOf returns the severity rating of a flattened report or intent,
 // from its severity relationship or a top-level severity_rating.
 func severityOf(flat map[string]any) string {
 	if sev, ok := flat["severity"].(map[string]any); ok {
-		if s := displayString(sev["rating"]); s != "" {
+		if s := rawString(sev["rating"]); s != "" {
 			return s
 		}
 	}
-	return displayString(flat["severity_rating"])
+	return rawString(flat["severity_rating"])
 }
 
 // idString returns a JSON:API id that HackerOne sent as a string or a number.
 func idString(v any) string {
 	switch id := v.(type) {
 	case string:
-		return id
+		return strings.TrimSpace(id)
 	case json.Number:
 		return id.String()
 	}
@@ -212,11 +261,7 @@ func resourceName(t tools.Tool) string {
 	return "report intent"
 }
 
-func displayString(v any) string {
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
-	out, _ := sanitize.String(s, displayOpts)
-	return out
+func rawString(v any) string {
+	s, _ := v.(string)
+	return s
 }

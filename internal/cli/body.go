@@ -28,7 +28,7 @@ func (inv *invocation) readBody(stdin io.Reader, cwd string) error {
 	if err != nil {
 		return err
 	}
-	attrs, err := decodeAttributes(t.Body, raw)
+	attrs, err := decodeAttributes(t, inv.path["id"], raw)
 	if err != nil {
 		return usage("--file: %v", err)
 	}
@@ -72,11 +72,24 @@ func readLimited(file string, stdin io.Reader, cwd string) ([]byte, error) {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(cwd, path)
 		}
+		fi, err := os.Lstat(path)
+		if err != nil {
+			return nil, usage("--file: %v", err)
+		}
+		if fi.Mode()&os.ModeNamedPipe != 0 || fi.Mode()&os.ModeSocket != 0 || fi.Mode()&os.ModeDevice != 0 {
+			return nil, usage("--file: %s is not a regular file", file)
+		}
 		f, err := os.Open(path)
 		if err != nil {
 			return nil, usage("--file: %v", err)
 		}
 		defer f.Close()
+		if fi, err = f.Stat(); err != nil {
+			return nil, usage("--file: %v", err)
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, usage("--file: %s is not a regular file", file)
+		}
 		r = f
 	}
 	data, err := io.ReadAll(io.LimitReader(r, maxBodyBytes+1))
@@ -89,7 +102,8 @@ func readLimited(file string, stdin io.Reader, cwd string) ([]byte, error) {
 	return data, nil
 }
 
-func decodeAttributes(b *tools.Body, raw []byte) (map[string]any, error) {
+func decodeAttributes(t tools.Tool, expectedID string, raw []byte) (map[string]any, error) {
+	b := t.Body
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var doc map[string]any
@@ -114,6 +128,13 @@ func decodeAttributes(b *tools.Body, raw []byte) (map[string]any, error) {
 		return nil, fmt.Errorf(`"data.type" must be %q`, b.Type)
 	}
 	for k := range obj {
+		if k == "id" && t.Method == "PATCH" {
+			gotID := idString(obj["id"])
+			if expectedID != "" && gotID != expectedID {
+				return nil, fmt.Errorf(`"data.id" (%q) does not match --id %q`, gotID, expectedID)
+			}
+			continue
+		}
 		if k != "type" && k != "attributes" {
 			return nil, fmt.Errorf(`unexpected key "data.%s"`, k)
 		}

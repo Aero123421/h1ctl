@@ -510,7 +510,10 @@ func (m *Model) interrupt() tea.Cmd {
 	if !m.dirty() || m.toast.kind == toastArmed {
 		return tea.Quit
 	}
-	return m.notify(toastArmed, trf(m.lang(), mCtrlCWarnFmt, len(m.st.Diff())))
+	if n := len(m.st.Diff()); n > 0 {
+		return m.notify(toastArmed, trf(m.lang(), mCtrlCWarnFmt, n))
+	}
+	return m.notify(toastArmed, tr(m.lang(), mCtrlCWarnReset))
 }
 
 func (m *Model) switchTab(t tab) tea.Cmd {

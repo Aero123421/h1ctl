@@ -1,8 +1,11 @@
 package policy
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,7 +106,33 @@ func (a *AttachmentFact) open(p pinnedDir, rel string) {
 		cannot(err)
 		return
 	}
-	a.file, a.Regular, a.Size = f, fi.Mode().IsRegular(), fi.Size()
+	if !fi.Mode().IsRegular() {
+		f.Close()
+		return
+	}
+	size := fi.Size()
+	var sum string
+	if size <= MaxAttachmentBytes {
+		h := sha256.New()
+		n, err := io.Copy(h, io.LimitReader(f, MaxAttachmentBytes+1))
+		if err != nil {
+			f.Close()
+			cannot(err)
+			return
+		}
+		if n != size {
+			f.Close()
+			a.Problem = fmt.Sprintf("%s changed while it was read", a.Path)
+			return
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			f.Close()
+			cannot(err)
+			return
+		}
+		sum = hex.EncodeToString(h.Sum(nil))
+	}
+	a.file, a.Regular, a.Size, a.SHA256 = f, true, size, sum
 }
 
 // pinnedDir is an allowed directory held open as an os.Root.

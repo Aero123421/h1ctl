@@ -40,5 +40,11 @@ func run() (code int) {
 	signal.Ignore(syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	// Release signal interception on the first Ctrl+C so a second Ctrl+C always
+	// terminates immediately even if a blocking OS keychain or lock call hangs.
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 	return cli.Run(ctx, cli.OSEnv(cli.BuildInfo{Version: version, Commit: commit, Date: date}))
 }

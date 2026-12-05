@@ -2,9 +2,11 @@ package h1api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -13,37 +15,129 @@ import (
 
 // normalizePaging applies the documented defaults and rejects values the CLI
 // should never have let through.
-func normalizePaging(pg Paging) (Paging, error) {
-	if pg.Number < 0 || pg.Size < 0 || pg.Size > tools.MaxPageSize || pg.MaxItems < 0 {
+func normalizePaging(t tools.Tool, pg Paging) (Paging, error) {
+	maxSize := t.EffectiveMaxPageSize()
+	if pg.Number < 0 || pg.Size < 0 || pg.Size > maxSize || pg.MaxItems < 0 || (pg.All && pg.Number > 1) {
 		return Paging{}, fmt.Errorf("h1api: invalid paging %+v", pg)
 	}
 	pg.Number = max(pg.Number, 1)
-	if pg.Size == 0 {
-		pg.Size = tools.DefaultPageSize
-		if pg.All {
-			pg.Size = tools.MaxPageSize
-		}
-	}
 	if pg.MaxItems == 0 {
 		pg.MaxItems = tools.DefaultMaxItems
 	}
 	pg.MaxItems = min(pg.MaxItems, tools.MaxMaxItems)
+	if pg.Size == 0 {
+		if pg.All {
+			pg.Size = min(maxSize, pg.MaxItems)
+		} else {
+			pg.Size = min(tools.DefaultPageSize, maxSize)
+		}
+	}
 	return pg, nil
 }
 
-// hasNext prefers an explicit links.next. HackerOne often sends empty links,
-// in which case a full page suggests more data; links without a next key
-// mean this is the last page.
-func hasNext(links map[string]any, items, size int) bool {
-	if next, ok := links["next"]; ok {
-		s, isString := next.(string)
-		return next != nil && (!isString || s != "")
+// nextLink extracts links["next"] whether HackerOne sent a string or a
+// JSON:API link object {"href": "..."}. explicit is true whenever the "next"
+// key is present (including null or empty, which explicitly ends paging).
+func nextLink(links map[string]any) (href string, explicit bool) {
+	raw, ok := links["next"]
+	if !ok {
+		return "", false
+	}
+	switch v := raw.(type) {
+	case nil:
+		return "", true
+	case string:
+		return strings.TrimSpace(v), true
+	case map[string]any:
+		s, _ := v["href"].(string)
+		return strings.TrimSpace(s), true
+	default:
+		return "", true
+	}
+}
+
+// hasNext prefers an explicit links.next. Some endpoints (hacktivity) omit
+// links.next even while further pages exist; others send empty links, in which
+// case a full page suggests more data, while non-empty links without next mean
+// the last page.
+func hasNext(t tools.Tool, links map[string]any, items, size int) bool {
+	if href, explicit := nextLink(links); explicit {
+		return href != ""
+	}
+	if t.OmitNextLink {
+		return items > 0
 	}
 	return len(links) == 0 && items == size
 }
 
+// nextPageQuery parses an untrusted links.next URL, verifies it stays on the
+// same origin and endpoint path (preventing SSRF, credential leakage, and
+// cross-endpoint permission bypasses), and merges only pagination parameters
+// onto a clone of baseQuery.
+func nextPageQuery(baseURL, expectedPath string, baseQuery url.Values, rawNext string, defaultSize, maxSize int) (url.Values, int, bool, error) {
+	u, err := url.Parse(rawNext)
+	if err != nil || u.Opaque != "" || u.User != nil {
+		return nil, 0, false, errors.New("invalid links.next URL in paginated response")
+	}
+	if u.Scheme != "" || u.Host != "" {
+		bu, berr := url.Parse(baseURL)
+		if berr != nil || !strings.EqualFold(u.Scheme, bu.Scheme) || normalizedHost(u) != normalizedHost(bu) {
+			return nil, 0, false, errors.New("links.next points to a different origin")
+		}
+	}
+	if u.Path != "" && u.EscapedPath() != expectedPath {
+		return nil, 0, false, errors.New("links.next points to a different endpoint path")
+	}
+	parsed, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return nil, 0, false, errors.New("malformed query in links.next URL")
+	}
+
+	q := make(url.Values, len(baseQuery)+4)
+	for k, v := range baseQuery {
+		q[k] = append([]string(nil), v...)
+	}
+	allowed := []string{"page[number]", "page[size]", "page[cursor]", "page[after]", "page[before]"}
+	for _, k := range allowed {
+		if vals, ok := parsed[k]; ok && len(vals) > 0 && vals[0] != "" {
+			q.Set(k, vals[0])
+		}
+	}
+	usedCursor := q.Has("page[cursor]") || q.Has("page[after]") || q.Has("page[before]")
+	if usedCursor {
+		q.Del("page[number]")
+	}
+	reqSize := defaultSize
+	if rawSz := q.Get("page[size]"); rawSz != "" {
+		n, err := strconv.Atoi(rawSz)
+		if err != nil || n < 1 || n > maxSize {
+			return nil, 0, false, fmt.Errorf("links.next has invalid page[size] %q", rawSz)
+		}
+		reqSize = n
+	} else {
+		q.Set("page[size]", strconv.Itoa(defaultSize))
+	}
+	if !usedCursor && !q.Has("page[number]") {
+		return nil, 0, false, errors.New("links.next carries no pagination cursor or page number")
+	}
+	return q, reqSize, usedCursor, nil
+}
+
+func normalizedHost(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if (strings.EqualFold(u.Scheme, "https") && port == "443") ||
+		(strings.EqualFold(u.Scheme, "http") && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		return host + ":" + port
+	}
+	return host
+}
+
 func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, error) {
-	pg, err := normalizePaging(pg)
+	pg, err := normalizePaging(p.tool, pg)
 	if err != nil {
 		return Result{}, err
 	}
@@ -53,52 +147,159 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 		if err != nil {
 			return res, err
 		}
-		items, _ := doc.data.([]any)
+		items, ok := doc.data.([]any)
+		if doc.data != nil && !ok {
+			return res, newAPIError(KindProtocol, p, doc.status, errors.New("expected a list in the paginated response"))
+		}
 		res.Data = doc.data
-		res.Page = &PageInfo{Number: pg.Number, Size: pg.Size, HasNext: hasNext(doc.links, len(items), pg.Size)}
+		res.Page = &PageInfo{Number: pg.Number, Size: pg.Size, HasNext: hasNext(p.tool, doc.links, len(items), pg.Size)}
 		return res, nil
 	}
 
-	w := walker{scopes: strings.HasSuffix(p.tool.Path, "/structured_scopes"), seen: map[string]bool{}}
-	number, cursor := pg.Number, ""
+	scopes := strings.HasSuffix(p.tool.Path, "/structured_scopes")
+	w := walker{scopes: scopes, seen: map[string]bool{}}
+	seenQueries := map[string]bool{}
+
+	q := p.pageQuery(pg.Number, pg.Size, "")
+	reqSize := pg.Size
+	number := pg.Number
+	pagesFetched := 0
+	inCursor := false
+	cursorID := int64(0)
+	catchUp := false
+	usedLinkCursor := false
+	var prevIDLessHash [32]byte
+	havePrevIDLess := false
+
 	for {
-		doc, err := c.send(ctx, p, p.pageQuery(number, pg.Size, cursor), &res.Requests)
+		seenQueries[q.Encode()] = true
+		doc, err := c.send(ctx, p, q, &res.Requests)
 		if err != nil {
 			return res, err
 		}
 		page, ok := doc.data.([]any)
 		if doc.data != nil && !ok {
-			return res, newAPIError(KindProtocol, p, 0, errors.New("expected a list in the paginated response"))
+			return res, newAPIError(KindProtocol, p, doc.status, errors.New("expected a list in the paginated response"))
 		}
-		more := hasNext(doc.links, len(page), pg.Size)
-		// The page that fills the page[number] window may carry no next
-		// link even though filter[id__gt] can reach more; one probe settles it.
-		if w.scopes && len(page) == pg.Size && (number+1)*pg.Size > tools.ScopesPageWindow {
-			more = true
+		pagesFetched++
+
+		if len(page) == 0 {
+			res.Page = &PageInfo{Number: pagesFetched, Size: reqSize, HasNext: false}
+			break
 		}
-		added := w.add(page)
-		res.Page = &PageInfo{Number: number, Size: pg.Size, HasNext: more}
+		if !pageHasAnyID(page) {
+			h := pageHash(page)
+			if havePrevIDLess && h == prevIDLessHash && !usedLinkCursor {
+				res.Page = &PageInfo{Number: pagesFetched, Size: reqSize, HasNext: false}
+				break
+			}
+			prevIDLessHash, havePrevIDLess = h, true
+		}
+
+		added, pageMaxID, pageHasMax := w.add(page)
+		var more bool
+		if inCursor {
+			href, explicit := nextLink(doc.links)
+			switch {
+			case explicit && href != "":
+				more = pageHasMax && pageMaxID > cursorID
+			case explicit && href == "":
+				more = false
+			default:
+				more = len(page) >= reqSize && pageHasMax && pageMaxID > cursorID
+			}
+		} else {
+			more = hasNext(p.tool, doc.links, len(page), reqSize)
+			// The page that fills the page[number] window may carry no next
+			// link even though filter[id__gt] can reach more; one probe settles it.
+			if scopes && len(page) == reqSize && (number+1)*reqSize > tools.ScopesPageWindow {
+				more = true
+			}
+		}
+		res.Page = &PageInfo{Number: pagesFetched, Size: reqSize, HasNext: more}
 
 		if len(w.items) >= pg.MaxItems {
 			res.Page.HasNext = more || len(w.items) > pg.MaxItems
 			w.items = w.items[:pg.MaxItems]
 			break
 		}
-		if !more || added == 0 {
+		if !more || (added == 0 && !catchUp) {
+			res.Page.HasNext = false
 			break
 		}
-		number++
-		// HackerOne serves only the first ScopesPageWindow structured scopes
-		// through page[number]. Switch before a page would end past that
-		// window (a straddling page could come back short and look like the
-		// end); the de-dup absorbs any overlap.
-		if w.scopes && number*pg.Size > tools.ScopesPageWindow {
-			if !w.haveMax {
-				return res, newAPIError(KindProtocol, p, 0,
-					errors.New("cannot page past 10,000 structured scopes: no numeric ids to continue from"))
-			}
-			cursor, number = strconv.FormatInt(w.maxID, 10), 1
+		if catchUp && (!pageHasMax || pageMaxID <= cursorID) {
+			res.Page.HasNext = false
+			break
 		}
+
+		var nextQ url.Values
+		if inCursor {
+			cursorID = pageMaxID
+			nextQ = p.pageQuery(1, pg.Size, strconv.FormatInt(cursorID, 10))
+			reqSize = pg.Size
+			usedLinkCursor = false
+		} else if scopes && (number+1)*pg.Size > tools.ScopesPageWindow {
+			if !w.haveMax {
+				return res, newAPIError(KindProtocol, p, doc.status,
+					errors.New("cannot page past 9,999 structured scopes: no numeric ids to continue from"))
+			}
+			inCursor = true
+			if w.nonMonotonic {
+				cursorID, catchUp = 0, true
+			} else {
+				cursorID, catchUp = w.maxID, false
+			}
+			nextQ = p.pageQuery(1, pg.Size, strconv.FormatInt(cursorID, 10))
+			reqSize = pg.Size
+			usedLinkCursor = false
+		} else if href, explicit := nextLink(doc.links); explicit && href != "" {
+			nq, nsz, ucur, qerr := nextPageQuery(c.base, p.path, p.query, href, pg.Size, p.tool.EffectiveMaxPageSize())
+			if qerr != nil {
+				return res, newAPIError(KindProtocol, p, doc.status, qerr)
+			}
+			if scopes && !ucur {
+				if n, nerr := strconv.Atoi(nq.Get("page[number]")); nerr == nil && n*nsz > tools.ScopesPageWindow {
+					if !w.haveMax {
+						return res, newAPIError(KindProtocol, p, doc.status,
+							errors.New("cannot page past 9,999 structured scopes: no numeric ids to continue from"))
+					}
+					inCursor = true
+					if w.nonMonotonic {
+						cursorID, catchUp = 0, true
+					} else {
+						cursorID, catchUp = w.maxID, false
+					}
+					nextQ = p.pageQuery(1, pg.Size, strconv.FormatInt(cursorID, 10))
+					reqSize = pg.Size
+					usedLinkCursor = false
+				} else {
+					nextQ, reqSize, usedLinkCursor = nq, nsz, ucur
+					if n > 0 {
+						number = n
+					} else {
+						number++
+					}
+				}
+			} else {
+				nextQ, reqSize, usedLinkCursor = nq, nsz, ucur
+				if n, nerr := strconv.Atoi(nq.Get("page[number]")); nerr == nil && n > 0 {
+					number = n
+				} else {
+					number++
+				}
+			}
+		} else {
+			number++
+			nextQ = p.pageQuery(number, pg.Size, "")
+			reqSize = pg.Size
+			usedLinkCursor = false
+		}
+
+		if seenQueries[nextQ.Encode()] {
+			res.Page.HasNext = false
+			break
+		}
+		q = nextQ
 	}
 	res.Data = w.items
 	res.Page.Items = len(w.items)
@@ -108,48 +309,79 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 	return res, nil
 }
 
-// walker accumulates items across pages. For structured scopes it also
-// tracks the largest numeric id (the filter[id__gt] cursor) and drops ids it
-// has already returned.
+// walker accumulates items across pages, deduplicating resources by (type, id)
+// when present and tracking the structured-scope ID progression for keyset
+// pagination past ScopesPageWindow.
 type walker struct {
-	scopes  bool
-	items   []any
-	seen    map[string]bool
-	maxID   int64
-	haveMax bool
+	scopes       bool
+	items        []any
+	seen         map[string]bool
+	maxID        int64
+	haveMax      bool
+	prevID       int64
+	havePrev     bool
+	nonMonotonic bool
 }
 
-func (w *walker) add(page []any) (added int) {
+func (w *walker) add(page []any) (added int, pageMaxID int64, pageHasMax bool) {
 	for _, item := range page {
-		if w.scopes {
-			if id, ok := itemID(item); ok {
-				if w.seen[id] {
-					continue
+		if key, id, ok := itemKey(item); ok {
+			if n, err := strconv.ParseInt(id, 10, 64); err == nil {
+				if !pageHasMax || n > pageMaxID {
+					pageMaxID, pageHasMax = n, true
 				}
-				w.seen[id] = true
-				if n, err := strconv.ParseInt(id, 10, 64); err == nil && (!w.haveMax || n > w.maxID) {
-					w.maxID, w.haveMax = n, true
+				if w.scopes {
+					if w.havePrev && n < w.prevID {
+						w.nonMonotonic = true
+					}
+					w.prevID, w.havePrev = n, true
+					if !w.haveMax || n > w.maxID {
+						w.maxID, w.haveMax = n, true
+					}
 				}
 			}
+			if w.seen[key] {
+				continue
+			}
+			w.seen[key] = true
 		}
 		w.items = append(w.items, item)
 		added++
 	}
-	return added
+	return added, pageMaxID, pageHasMax
 }
 
-// itemID returns a resource's id whether it arrived as a JSON string or a
-// number.
-func itemID(item any) (string, bool) {
-	m, ok := item.(map[string]any)
-	if !ok {
-		return "", false
+// itemKey returns a deduplication key ("<type>\x00<id>") and raw id whether
+// the id arrived as a JSON string or number. Including type prevents false
+// collisions across polymorphic resources (e.g. payments.earnings).
+func itemKey(item any) (key, id string, ok bool) {
+	m, isMap := item.(map[string]any)
+	if !isMap {
+		return "", "", false
 	}
-	switch id := m["id"].(type) {
+	switch v := m["id"].(type) {
 	case string:
-		return id, id != ""
+		id = v
 	case json.Number:
-		return id.String(), true
+		id = v.String()
 	}
-	return "", false
+	if id == "" {
+		return "", "", false
+	}
+	typ, _ := m["type"].(string)
+	return typ + "\x00" + id, id, true
+}
+
+func pageHasAnyID(page []any) bool {
+	for _, item := range page {
+		if _, _, ok := itemKey(item); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func pageHash(page []any) [32]byte {
+	b, _ := json.Marshal(page)
+	return sha256.Sum256(b)
 }

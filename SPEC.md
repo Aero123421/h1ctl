@@ -65,7 +65,7 @@ Evaluation order (strictly short-circuiting on first denial):
 ### `ask` Behavior
 - **Interactive human TTY** (`/dev/tty` on Unix, `CONIN$` on Windows): Display inline approval prompt (preserving terminal scrollback), flush buffered stdin before prompting, default to cancel (`Enter` = cancel), require explicit `y`. On Unix the process must also be in the terminal's foreground process group; Windows consoles share one input buffer among all attached processes and have no equivalent check. If writing the prompt fails, the call is cancelled instead of reading an answer.
 - **Non-interactive (AI agent / no TTY)**: Never execute. Return JSON error with `code: "approval_required"`, exit code `3`, and `hint: "Ask the user to run: h1ctl ..."`. This path performs no target lookup.
-- **Submission prompts (`ask`) require verified target metadata**: before prompting for `intents.submit` or `reports.create`, the report intent is looked up (or, for `reports.create`, the body is used) for title, program and severity (`severity.rating` or `severity_rating`). A failed or budget-exhausted lookup, or a target whose program cannot be determined, aborts the call before any prompt. A program known only by an ID absent from the account's program list is shown to the human as `program_id:<id>` (display only; never used for policy or shown to the agent).
+- **Submission prompts (`ask`) require verified target metadata**: before prompting for `intents.submit` or `reports.create`, the report intent is looked up (or, for `reports.create`, the body is used) for title, state, program and severity (`severity.rating` or `severity_rating`). A failed or budget-exhausted lookup, or an unverified target, aborts the call before any prompt. When `programs.mode` is `listed` (or for `reports.create`), an unresolved program also aborts before any prompt; under `programs.mode: all`, if HackerOne omits the program from a verified report intent, the prompt renders an explicit warning row so the human can inspect and approve or cancel. A program known only by an ID absent from the account's program list is shown to the human as `program_id:<id>` (display only; never used for policy or shown to the agent).
 
 ## 5. AI-Friendly CLI & I/O Contract
 
@@ -86,7 +86,7 @@ Evaluation order (strictly short-circuiting on first denial):
 - `--dry-run` evaluates the full permission engine (without prompting/mutating) and outputs the permission verdict plus sanitized request preview. Target lookups it needs count against the `internal.lookup` budget. An `intents attach` preview names the file and its size only when the file is inside an allowed directory, never reads its content, and omits the upload for a denied or missing file.
 - JSON:API `data` / `attributes` / `relationships` responses are flattened into clean, flat JSON objects.
 - `--fields a,b,c` filters returned object keys to minimize AI token usage.
-- Pagination: defaults to `--page 1 --page-size 25` (API max 100); `--all` paginates up to `--max-items` (default cap e.g. 500) and transparently switches to `filter[id__gt]` when paginating structured scopes past 10,000 records.
+- Pagination: defaults to `--page 1 --page-size 25` (API max 100; 50 for `hacktivity.search`); `--all` paginates up to `--max-items` (default cap e.g. 500) and transparently switches to `filter[id__gt]` when paginating structured scopes past 10,000 records.
 
 ### Versioned JSON Output Envelope
 Success:
@@ -160,7 +160,7 @@ Applied recursively to all string values returned from HackerOne APIs:
    - Unicode Tags (`U+E0000`–`U+E007F`)
    - Zero-width & invisible format chars (`U+200B`–`U+200F`, `U+2060`–`U+206F`, `U+FEFF`, `U+00AD`, `U+034F`, `U+180E`)
    - Bidi override/isolate chars (`U+061C`, `U+202A`–`U+202E`, `U+2066`–`U+2069`)
-3. Truncate fields exceeding `output.max_field_length` (default 8,000 runes) with a clear `[...truncated N chars]` suffix and set `meta.truncated = true`.
+3. Truncate fields exceeding `output.max_field_length` (default 32,000 runes) with a clear `[...truncated N chars]` suffix and set `meta.truncated = true`.
 4. Always emit `meta.untrusted = true` + notice when response data includes third-party content.
 5. The `strict` level (default) additionally escapes every Unicode `Default_Ignorable_Code_Point` (Unicode 17 `DerivedCoreProperties.txt`, verified code point by code point in tests), all other `Cf` format characters, variation selectors, private-use code points, and noncharacters.
 6. Text shown in a one-line field (approval prompt rows, TUI cells) also escapes `\n`, `\r`, and `\t`, so a value can never start a line of its own.

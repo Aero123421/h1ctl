@@ -72,14 +72,16 @@ const hintRedirect = "h1ctl never follows redirects, so your credentials cannot 
 // statusKinds maps the documented error statuses; anything else is
 // classified by statusKind.
 var statusKinds = map[int]ErrorKind{
-	http.StatusBadRequest:          KindInvalid,
-	http.StatusUnauthorized:        KindAuth,
-	http.StatusForbidden:           KindForbidden,
-	http.StatusNotFound:            KindNotFound,
-	http.StatusNotAcceptable:       KindInvalid,
-	http.StatusConflict:            KindInvalid,
-	http.StatusUnprocessableEntity: KindInvalid,
-	http.StatusTooManyRequests:     KindRateLimited,
+	http.StatusBadRequest:            KindInvalid,
+	http.StatusUnauthorized:          KindAuth,
+	http.StatusForbidden:             KindForbidden,
+	http.StatusNotFound:              KindNotFound,
+	http.StatusNotAcceptable:         KindInvalid,
+	http.StatusConflict:              KindInvalid,
+	http.StatusRequestEntityTooLarge: KindInvalid,
+	http.StatusUnsupportedMediaType:  KindInvalid,
+	http.StatusUnprocessableEntity:   KindInvalid,
+	http.StatusTooManyRequests:       KindRateLimited,
 }
 
 func statusKind(status int) ErrorKind {
@@ -126,39 +128,75 @@ func (e *APIError) Error() string {
 func (e *APIError) Unwrap() error { return e.Err }
 
 func newAPIError(kind ErrorKind, p *plan, status int, err error) *APIError {
+	hint := kindHints[kind]
+	if kind == KindTooLarge && !p.tool.Paginated {
+		hint = "The response is larger than h1ctl's 10 MiB limit."
+	}
 	return &APIError{
 		Kind:   kind,
 		Status: status,
 		Method: p.tool.Method,
 		Path:   p.path,
-		Hint:   kindHints[kind],
+		Hint:   hint,
 		Err:    err,
 	}
 }
 
-// errorDetails extracts the messages of a {"errors":[{"title":..,"detail":..}]}
-// document. Anything that is not such a document yields no details: the
-// status code alone still classifies the error.
+// errorDetails extracts the messages of a {"errors":[...]} or {"message":...}
+// document. Anything else yields no details: the status code alone still
+// classifies the error.
 func errorDetails(body []byte) []string {
-	var doc struct {
-		Errors []struct {
-			Title  json.RawMessage `json:"title"`
-			Detail json.RawMessage `json:"detail"`
-		} `json:"errors"`
+	var top struct {
+		Errors  []json.RawMessage `json:"errors"`
+		Message json.RawMessage   `json:"message"`
+		Error   json.RawMessage   `json:"error"`
 	}
-	if json.Unmarshal(body, &doc) != nil {
+	if json.Unmarshal(body, &top) != nil {
 		return nil
 	}
 	var details []string
-	for _, e := range doc.Errors {
-		parts := make([]string, 0, 2)
-		for _, raw := range []json.RawMessage{e.Title, e.Detail} {
-			if s := renderDetail(raw); s != "" {
-				parts = append(parts, s)
-			}
+	for _, rawErr := range top.Errors {
+		var obj struct {
+			Title  json.RawMessage `json:"title"`
+			Detail json.RawMessage `json:"detail"`
+			Source struct {
+				Parameter string `json:"parameter"`
+				Pointer   string `json:"pointer"`
+			} `json:"source"`
 		}
-		if len(parts) > 0 {
-			details = append(details, strings.Join(parts, ": "))
+		if json.Unmarshal(rawErr, &obj) == nil {
+			parts := make([]string, 0, 3)
+			for _, raw := range []json.RawMessage{obj.Title, obj.Detail} {
+				if s := renderDetail(raw); s != "" {
+					parts = append(parts, s)
+				}
+			}
+			src := obj.Source.Parameter
+			if src == "" {
+				src = obj.Source.Pointer
+			}
+			if src != "" {
+				if len(parts) > 0 {
+					parts[len(parts)-1] += " (" + src + ")"
+				} else {
+					parts = append(parts, src)
+				}
+			}
+			if len(parts) > 0 {
+				details = append(details, strings.Join(parts, ": "))
+			}
+			continue
+		}
+		var str string
+		if json.Unmarshal(rawErr, &str) == nil && str != "" {
+			details = append(details, str)
+		}
+	}
+	if len(details) == 0 {
+		for _, raw := range []json.RawMessage{top.Message, top.Error} {
+			if s := renderDetail(raw); s != "" {
+				details = append(details, s)
+			}
 		}
 	}
 	return details

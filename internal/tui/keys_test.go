@@ -15,7 +15,7 @@ import (
 func TestKeybindingDocsComeFromOneTable(t *testing.T) {
 	for _, lang := range config.Languages() {
 		md := KeybindingsMarkdown(string(lang))
-		help := ansi.Strip(strings.Join(helpLines(newTheme(true, true, false, colorprofile.TrueColor), lang), "\n"))
+		help := ansi.Strip(strings.Join(helpLines(newTheme(true, true, false, colorprofile.TrueColor), lang, 0), "\n"))
 		for _, b := range bindings {
 			action := b.help.In(string(lang))
 			if !strings.Contains(md, "| "+action+" |") {

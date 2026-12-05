@@ -8,7 +8,7 @@
    Test connection    enter: run
    OUTPUT ---------------------------------------------------------------------
    Sanitization       standard   strict  
-   Max field length   1000   2000   4000   8000   16000   32000  
+   Max field length   1k   2k   4k   8k   16k   32k   64k   100k  
    SAFETY ---------------------------------------------------------------------
    Attachment dirs    ./evidence  enter: edit
    Proxy              none  enter: edit

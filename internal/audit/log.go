@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -70,6 +71,9 @@ func (l *Log) Append(e Entry) (stored Entry, err error) {
 	if err := config.EnsurePrivateDir(filepath.Dir(l.Path)); err != nil {
 		return Entry{}, fmt.Errorf("audit: prepare directory: %w", err)
 	}
+	if fi, err := os.Lstat(l.Path); err == nil && !fi.Mode().IsRegular() {
+		return Entry{}, fmt.Errorf("audit: %s is not a regular file", l.Path)
+	}
 	f, err := os.OpenFile(l.Path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return Entry{}, fmt.Errorf("audit: open log: %w", err)
@@ -98,14 +102,22 @@ func (l *Log) appendTo(f *os.File, e Entry) (Entry, error) {
 	size := info.Size()
 
 	e.Seq, e.PrevHash = 1, Genesis
+	var seqOverflow bool
 	err = scanLines(f, size, func(line []byte) bool {
 		head, err := parseLine(line)
 		if err != nil || !sealed(head) {
 			return true
 		}
+		if head.Seq == math.MaxUint64 {
+			seqOverflow = true
+			return false
+		}
 		e.Seq, e.PrevHash = head.Seq+1, head.Hash
 		return false
 	})
+	if seqOverflow {
+		return Entry{}, errors.New("audit: sequence number overflow")
+	}
 	if err != nil {
 		return Entry{}, fmt.Errorf("audit: read log tail: %w", err)
 	}
@@ -208,6 +220,9 @@ func (l *Log) Reserve(e Entry, since time.Time, limit int) (stored Entry, err er
 	}
 	if err := config.EnsurePrivateDir(filepath.Dir(l.Path)); err != nil {
 		return Entry{}, fmt.Errorf("audit: prepare directory: %w", err)
+	}
+	if fi, err := os.Lstat(l.Path); err == nil && !fi.Mode().IsRegular() {
+		return Entry{}, fmt.Errorf("audit: %s is not a regular file", l.Path)
 	}
 	f, err := os.OpenFile(l.Path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {

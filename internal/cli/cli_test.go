@@ -682,7 +682,7 @@ func TestGuideVersionHelp(t *testing.T) {
 		t.Errorf("group help = %q", r.stdout)
 	}
 	r = h.run("reports", "create", "--help")
-	if r.code != 0 || !strings.Contains(r.stdout, "vulnerability_information") || !strings.Contains(r.stdout, "--file <value>") {
+	if r.code != 0 || !strings.Contains(r.stdout, "vulnerability_information") || !strings.Contains(r.stdout, "--file <path>") {
 		t.Errorf("tool help = %q", r.stdout)
 	}
 }

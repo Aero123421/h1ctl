@@ -21,8 +21,8 @@ func Flatten(data any) any {
 		}
 		return out
 	case map[string]any:
-		_, hasAttrs := v["attributes"]
-		_, hasRels := v["relationships"]
+		_, hasAttrs := v["attributes"].(map[string]any)
+		_, hasRels := v["relationships"].(map[string]any)
 		if hasAttrs || hasRels {
 			return flattenResource(v)
 		}
@@ -54,13 +54,15 @@ func flattenResource(r map[string]any) map[string]any {
 	rels, _ := r["relationships"].(map[string]any)
 	collided := map[string]any{}
 	for name, rel := range rels {
-		value := rel
+		var value any
 		if m, ok := rel.(map[string]any); ok {
 			data, ok := m["data"]
 			if !ok {
 				continue // links-only relationship: nothing to inline
 			}
 			value = Flatten(data)
+		} else {
+			value = Flatten(rel)
 		}
 		if _, taken := out[name]; taken {
 			collided[name] = value

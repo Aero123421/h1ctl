@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -15,6 +16,7 @@ import (
 type loginForm struct {
 	user, token field
 	focus       int
+	allowSkip   bool
 	busy        bool
 	err         error
 }
@@ -24,23 +26,35 @@ func newLoginForm() loginForm {
 }
 
 func (f *loginForm) focused() *field {
-	if f.focus == 0 {
+	switch f.focus {
+	case 0:
 		return &f.user
+	case 1:
+		return &f.token
+	default:
+		return nil
 	}
-	return &f.token
 }
+
+func (f loginForm) skipping() bool { return f.allowSkip && f.focus == 2 }
 
 func (f loginForm) empty() bool { return f.user.String() == "" && f.token.String() == "" }
 
 // key edits the form and reports whether enter asked to submit it.
 func (f *loginForm) key(msg tea.KeyPressMsg) bool {
+	stops := 2
+	if f.allowSkip {
+		stops = 3
+	}
 	switch {
-	case msg.String() == "tab", arrow(msg) != 0:
-		f.focus = 1 - f.focus
+	case msg.String() == "tab":
+		f.focus = (f.focus + 1) % stops
+	case arrow(msg) != 0:
+		f.focus = (f.focus + arrow(msg) + stops) % stops
 	case is(msg, keyEnter):
 		return true
 	default:
-		if f.focused().key(msg) {
+		if fl := f.focused(); fl != nil && fl.key(msg) {
 			f.err = nil
 		}
 	}
@@ -48,8 +62,10 @@ func (f *loginForm) key(msg tea.KeyPressMsg) bool {
 }
 
 func (f *loginForm) paste(s string) {
-	f.focused().insert(s)
-	f.err = nil
+	if fl := f.focused(); fl != nil {
+		fl.insert(s)
+		f.err = nil
+	}
 }
 
 // submit validates the input locally, then starts Backend.Login.
@@ -80,6 +96,15 @@ func (f loginForm) lines(m Model, th theme, w int) []string {
 	out = append(out, "")
 	out = append(out, render(1, mTokenLabel, f.token)...)
 	out = append(out, "", th.muted.Render(clip(tr(lang, mLoginHint), w)))
+	if f.allowSkip {
+		selected := f.focus == 2 && !f.busy
+		label := tr(lang, mWizSkipLogin)
+		style := th.secondary
+		if selected {
+			style = th.title
+		}
+		out = append(out, rowLine(th, []string{th.marker(selected), style.Render(label)}, selected, w))
+	}
 	switch {
 	case f.busy:
 		out = append(out, "", th.accent.Render(th.spinnerFrame(m.frame))+" "+th.secondary.Render(tr(lang, mCheckingLogin)))
@@ -170,6 +195,8 @@ func (m Model) loginCmd(creds config.Credentials) tea.Cmd {
 func (m *Model) loginDone(msg loginMsg) tea.Cmd {
 	if msg.err == nil {
 		m.acct = accountState{acct: msg.acct}
+		m.programs = programsState{}
+		m.settings.connAt, m.settings.connErr = time.Time{}, nil
 	}
 	if m.wizard != nil {
 		return m.wizard.loggedIn(m, msg)
@@ -192,6 +219,8 @@ func (m *Model) logoutDone(msg logoutMsg) tea.Cmd {
 	if msg.err != nil {
 		return nil
 	}
+	m.programs = programsState{}
+	m.settings.connAt, m.settings.connErr = time.Time{}, nil
 	m.acct.loading = true
 	return tea.Batch(m.notify(toastInfo, tr(m.lang(), mLoggedOut)), m.accountCmd())
 }

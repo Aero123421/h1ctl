@@ -61,13 +61,13 @@ func SanitizationLevels() []Sanitization { return []Sanitization{SanitizeStandar
 
 // Field length bounds for output.max_field_length.
 const (
-	DefaultMaxFieldLength = 8000
+	DefaultMaxFieldLength = 32000
 	MinMaxFieldLength     = 200
 	MaxMaxFieldLength     = 100000
 )
 
 // FieldLengthChoices are the values the TUI offers, ascending.
-func FieldLengthChoices() []int { return []int{1000, 2000, 4000, 8000, 16000, 32000} }
+func FieldLengthChoices() []int { return []int{1000, 2000, 4000, 8000, 16000, 32000, 64000, 100000} }
 
 // Language is the UI language.
 type Language string
@@ -323,7 +323,7 @@ func ParseProxyURL(raw string) (*url.URL, error) {
 	if u.User != nil {
 		return nil, errors.New("proxy URL must not contain a user name or password; h1ctl stores no secrets in config.json")
 	}
-	if u.Host == "" {
+	if u.Hostname() == "" {
 		return nil, errors.New("proxy URL has no host")
 	}
 	return u, nil

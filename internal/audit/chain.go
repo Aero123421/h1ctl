@@ -43,11 +43,19 @@ func hashOf(e Entry) (string, error) {
 }
 
 // parseLine strictly decodes one log line: a single JSON object with only
-// known fields. Strictness keeps bytes outside the hashed content (extra
-// fields, trailing data) from passing verification unnoticed.
+// known, unique fields and no embedded CR bytes. Strictness keeps bytes
+// outside the hashed content (extra/duplicate fields, trailing data) from
+// passing verification unnoticed.
 func parseLine(line []byte) (Entry, error) {
-	line = bytes.Trim(line, " \t\r\n")
+	line = bytes.TrimRight(line, "\r\n")
+	if bytes.ContainsRune(line, '\r') {
+		return Entry{}, errNotEntry
+	}
+	line = bytes.Trim(line, " \t")
 	if len(line) == 0 || line[0] != '{' {
+		return Entry{}, errNotEntry
+	}
+	if hasDuplicateKeys(line) {
 		return Entry{}, errNotEntry
 	}
 	dec := json.NewDecoder(bytes.NewReader(line))
@@ -60,6 +68,33 @@ func parseLine(line []byte) (Entry, error) {
 		return Entry{}, errNotEntry
 	}
 	return e, nil
+}
+
+// hasDuplicateKeys reports whether the top-level JSON object in line repeats
+// any key name (which encoding/json otherwise resolves last-key-wins).
+func hasDuplicateKeys(line []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(line))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return true
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return true
+		}
+		ks, ok := k.(string)
+		if !ok || seen[ks] {
+			return true
+		}
+		seen[ks] = true
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // normalize returns e as it reads back from the log. encoding/json rewrites

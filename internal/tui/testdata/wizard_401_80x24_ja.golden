@@ -11,12 +11,12 @@
  ▎ ****************WXYZ_                                                       
  
  Hacker API トークンは hackerone.com/settings/api_token/edit で作成します
+   今はログインをスキップ (後でプロキシ設定やログインが可能)
  
  ▎ HackerOne がこの認証情報を拒否しました (401)。                              
  ▎ - ユーザー名はメールアドレスではなく API トークン識別子です。               
  ▎ - Hacker API トークンは hackerone.com/settings/api_token/edit で作成します。
  ▎ - 組織用 (Customer API) のトークンは Hacker API では使えません。            
-
 
 
 

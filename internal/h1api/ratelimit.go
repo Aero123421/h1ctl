@@ -89,6 +89,9 @@ func rateClasses(t tools.Tool) []tools.RateClass {
 // state file the classes are checked and recorded together under the
 // account's lock, and any wait happens after the lock is released.
 func (c *Client) acquire(ctx context.Context, classes []tools.RateClass) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if c.rateState == "" {
 		return c.acquireLocal(ctx, classes)
 	}

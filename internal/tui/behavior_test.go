@@ -705,7 +705,7 @@ func TestReviewScrollsToEveryChange(t *testing.T) {
 		c.Mode = config.ModeReadOnly
 		c.Programs.Allowlist = append(c.Programs.Allowlist, "beta", "gamma")
 		c.Output.Sanitization = config.SanitizeStandard
-		c.Output.MaxFieldLength = 32000
+		c.Output.MaxFieldLength = 64000
 		c.Network.ProxyURL = "socks5://127.0.0.1:9050"
 	})
 	h.press("s")

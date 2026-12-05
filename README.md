@@ -87,7 +87,7 @@ Verify every download before you run it. The cosign signature proves that the re
 1. Download the archive, the checksum file, and the signature bundle:
 
    ```sh
-   VERSION=1.0.0   # the release to install, without the leading v
+   VERSION=0.1.1   # the release to install, without the leading v
    BASE="https://github.com/Aero123421/h1ctl/releases/download/v${VERSION}"
    curl -fsSLO "${BASE}/h1ctl_${VERSION}_linux_amd64.tar.gz"
    curl -fsSLO "${BASE}/checksums.txt"
@@ -234,7 +234,7 @@ A tool set to `ask` never runs without a person. What happens depends on whether
 
   The agent passes the hint to you. You run the command in your own terminal, and the output goes to your terminal, not to the agent.
 
-- **Interactive terminal.** h1ctl shows an inline prompt titled `h1ctl needs your OK` on `/dev/tty` (`CONIN$` on Windows). The prompt shows the tool, the program, a summary of the input, and the effect. Press `v` to see the full sanitized input. Press `y` to run the tool. `Enter` or any other key cancels. h1ctl discards keys typed before the prompt appeared, so a stray `y` cannot approve it. For submission tools (`intents.submit` and `reports.create`) when set to `ask`, the prompt also shows the report title, the program, and the severity, and ignores all keys for the first second. h1ctl reads these from HackerOne (for a report intent) or from the request body (for a new report) before it shows the prompt. If that lookup fails, its budget is used up, or the program cannot be determined, h1ctl stops with an error and shows no prompt. If HackerOne names the program only by an ID that is not in your program list, the prompt shows it as `program_id:<id>`.
+- **Interactive terminal.** h1ctl shows an inline prompt titled `h1ctl needs your OK` on `/dev/tty` (`CONIN$` on Windows). The prompt shows the tool, the program, a summary of the input, and the effect. Press `v` to see the full sanitized input. Press `y` to run the tool. `Enter` or any other key cancels. h1ctl discards keys typed before the prompt appeared, so a stray `y` cannot approve it. For submission tools (`intents.submit` and `reports.create`) when set to `ask`, the prompt also shows the report title, the program, and the severity, and ignores all keys for the first second. h1ctl reads these from HackerOne (for a report intent) or from the request body (for a new report) before it shows the prompt. If that lookup fails, its budget is used up, or the target cannot be verified, h1ctl stops with an error and shows no prompt. When `programs.mode` is `listed`, an unresolved program also stops before any prompt; under `programs.mode: all`, if HackerOne omits the program from `GET /v1/hackers/report_intents/{id}` for a verified intent, the prompt shows an explicit warning so you can still inspect and confirm (or cancel) it. If HackerOne names the program only by an ID that is not in your program list, the prompt shows it as `program_id:<id>`.
 
   A line break or tab inside a value, such as a report title, appears as `\u{000A}` or `\u{0009}`. h1ctl wraps a long value itself, at the terminal's width, and indents every continuation line to the value column, so neither a line break nor the terminal's own wrapping lets a value add a row of its own. The full input that `v` shows sits between `--- full input (sanitized) ---` and `--- end of input ---`, and every line of it starts with `| `. If h1ctl cannot write the prompt to the terminal, it cancels the call instead of reading an answer.
 
@@ -393,7 +393,7 @@ If h1ctl cannot write the JSON object to stdout, for example because the reading
 | `--program`, `--id`, `--attachment-id`, `--query`, `--sort` | Tools that take them | Tool parameters. `h1ctl tools` lists them per tool. |
 | `--file path.json`, `--file -` | Write tools | The JSON request body from a file, or from stdin with `-`. It holds either the attributes object or a full JSON:API document; `null`, arrays, and trailing data are rejected. h1ctl reads it only after Precheck steps 1 to 4 and the early rate-cap check pass, so a call denied there never opens the file. For `intents attach`, `--file` is the path of the file to upload. |
 | `--fields a,b.c` | All tools | Keep only these keys in each object. |
-| `--page`, `--page-size` | Paginated tools | Page number (default 1) and size (default 25, maximum 100). |
+| `--page`, `--page-size` | Paginated tools | Page number (default 1) and size (default 25, maximum 100; 50 for `hacktivity search`). |
 | `--all`, `--max-items` | Paginated tools | Fetch every page, up to `--max-items` (default 500, maximum 50000). |
 | `--dry-run` | All tools | Evaluate the policy and preview the request. Nothing is sent, and h1ctl never prompts. |
 
@@ -472,7 +472,7 @@ h1ctl sanitizes every string that HackerOne returns before it prints anything:
 
 - ANSI escape sequences, CSI and OSC sequences, and C0 and C1 control characters are escaped. `\n` and `\t` are kept. A `\r\n` line ending becomes `\n`, and any other `\r` is escaped.
 - Unicode tag characters (`U+E0000` to `U+E007F`), zero-width and invisible format characters, and bidi override and isolate characters become visible `\u{XXXX}` text. They are never deleted, so a proof of concept stays inspectable.
-- A field longer than `output.max_field_length` (default 8000 characters) is cut and ends with `[...truncated N chars]`. `meta.truncated` becomes `true`.
+- A field longer than `output.max_field_length` (default 32000 characters) is cut and ends with `[...truncated N chars]`. `meta.truncated` becomes `true`.
 
 The `strict` level is the default. It also escapes every other invisible or format-affecting code point, such as variation selectors and private-use characters, and every Unicode `Default_Ignorable_Code_Point` (Unicode 17). The `standard` level escapes only the characters in the list above.
 

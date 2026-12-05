@@ -49,8 +49,8 @@ func (o *helpOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (o *helpOverlay) view(m Model, th theme, _, h int) (string, []string) {
-	lines, _ := scrolled(th, m.lang(), helpLines(th, m.lang()), o.scroll, h)
+func (o *helpOverlay) view(m Model, th theme, w, h int) (string, []string) {
+	lines, _ := scrolled(th, m.lang(), helpLines(th, m.lang(), w), o.scroll, h)
 	return tr(m.lang(), mHelpTitle), lines
 }
 
@@ -234,6 +234,8 @@ func (o *reviewOverlay) layout(m Model, th theme, w, h int) ([]string, int) {
 		foot = append(foot, note(toneWarn, tr(lang, mResignNote), 2)...)
 	case m.st.HasRiskierChange():
 		foot = append(foot, note(toneDanger, tr(lang, mReviewLooserNote), 2)...)
+	case hasAllowedSubmission(m.st.draft):
+		foot = append(foot, note(toneDanger, tr(lang, mReviewSubmissionOnlyY), 2)...)
 	default:
 		foot = append(foot, note(toneOK, tr(lang, mReviewStricterNote), 2)...)
 	}
@@ -340,7 +342,12 @@ func (o *quitOverlay) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (o *quitOverlay) view(m Model, th theme, w, _ int) (string, []string) {
-	return tr(m.lang(), mQuitTitle), th.callout(toneWarn, wrapStyled(th.warn, trf(m.lang(), mQuitDiscardFmt, len(m.st.Diff())), w-2, 2), w)
+	lang := m.lang()
+	msg := tr(lang, mQuitDiscardReset)
+	if n := len(m.st.Diff()); n > 0 {
+		msg = trf(lang, mQuitDiscardFmt, n)
+	}
+	return tr(lang, mQuitTitle), th.callout(toneWarn, wrapStyled(th.warn, msg, w-2, 2), w)
 }
 
 // logoutOverlay confirms deleting the stored credentials.

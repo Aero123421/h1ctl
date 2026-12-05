@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -109,7 +110,6 @@ func New(creds config.Credentials, opts Options) *Client {
 			DialContext:           dialer.DialContext,
 			TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
 			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: c.timeout,
 			ExpectContinueTimeout: time.Second,
 			IdleConnTimeout:       90 * time.Second,
 			MaxIdleConns:          10,
@@ -223,9 +223,12 @@ func (c *Client) Ping(ctx context.Context) error {
 
 // document is a parsed JSON:API response.
 type document struct {
-	data  any
-	links map[string]any
+	data   any
+	links  map[string]any
+	status int
 }
+
+var errDocumentErrors = errors.New("API returned errors in a 2xx response")
 
 // response is one fully read HTTP response.
 type response struct {
@@ -290,8 +293,8 @@ func (c *Client) send(ctx context.Context, p *plan, query url.Values, requests *
 				return document{}, apiErr
 			}
 			wait = asked
-			if !named {
-				wait = c.backoff(rateRetries)
+			if !named || wait == 0 {
+				wait = min(c.backoff(rateRetries), c.maxRetryWait)
 			}
 			rateRetries++
 			lastWait = wait
@@ -305,8 +308,13 @@ func (c *Client) send(ctx context.Context, p *plan, query url.Values, requests *
 		default:
 			doc, err := parseDocument(resp.body)
 			if err != nil {
-				return document{}, newAPIError(KindProtocol, p, resp.status, err)
+				apiErr := newAPIError(KindProtocol, p, resp.status, err)
+				if errors.Is(err, errDocumentErrors) {
+					apiErr.Details = errorDetails(resp.body)
+				}
+				return document{}, apiErr
 			}
+			doc.status = resp.status
 			return doc, nil
 		}
 		if err := c.sleep(ctx, wait); err != nil {
@@ -390,12 +398,46 @@ func parseDocument(body []byte) (document, error) {
 	if err := dec.Decode(&top); err != nil {
 		return document{}, fmt.Errorf("malformed JSON response: %w", err)
 	}
+	if top == nil {
+		return document{}, errors.New("malformed JSON response: expected JSON object")
+	}
 	// More() would miss a stray } or ], so the document must end at EOF.
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return document{}, errors.New("malformed JSON response: trailing data")
 	}
 	links, _ := top["links"].(map[string]any)
-	return document{data: top["data"], links: links}, nil
+	if data, hasData := top["data"]; hasData {
+		return document{data: data, links: links}, nil
+	}
+	if _, hasErrors := top["errors"]; hasErrors {
+		return document{}, errDocumentErrors
+	}
+	// Some live HackerOne endpoints (notably GET /v1/hackers/programs/{handle})
+	// return a JSON:API resource directly at top level without a {"data": ...}
+	// wrapper, despite the official docs showing one.
+	if isBareResource(top) {
+		return document{data: top, links: links}, nil
+	}
+	return document{data: nil, links: links}, nil
+}
+
+// isBareResource reports whether m is an unwrapped JSON:API resource object
+// (e.g. live GET /v1/hackers/programs/{handle}).
+func isBareResource(m map[string]any) bool {
+	typ, ok := m["type"].(string)
+	if !ok || typ == "" {
+		return false
+	}
+	if m["id"] != nil {
+		return true
+	}
+	if _, ok := m["attributes"].(map[string]any); ok {
+		return true
+	}
+	if _, ok := m["relationships"].(map[string]any); ok {
+		return true
+	}
+	return false
 }
 
 func (c *Client) statusError(p *plan, resp response) *APIError {
@@ -440,7 +482,10 @@ const maxWaitSeconds = int64(math.MaxInt64 / time.Second)
 // false when the header is absent or unusable. A wait too long for a
 // time.Duration saturates instead of wrapping around to a short one.
 func (c *Client) retryAfter(h http.Header) (wait time.Duration, named bool) {
-	v := h.Get("Retry-After")
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if v == "" {
+		return 0, false
+	}
 	secs, err := strconv.ParseInt(v, 10, 64)
 	if (err == nil || errors.Is(err, strconv.ErrRange)) && secs >= 0 {
 		return time.Duration(min(secs, maxWaitSeconds)) * time.Second, true

@@ -50,7 +50,9 @@ const (
 	mNoChanges
 	mSaveDisabledNoKeychain
 	mSaveDisabledUnverifiable
+	mLoginDisabledNoKeychain
 	mCtrlCWarnFmt
+	mCtrlCWarnReset
 	mFilterOnPermissions
 	mSavedCountFmt
 	mRecovered
@@ -160,6 +162,7 @@ const (
 	mRiskNeutral
 	mReviewLooserNote
 	mReviewSubmissionAllowFmt
+	mReviewSubmissionOnlyY
 	mReviewEnterRejected
 	mReviewStricterNote
 	mResignNote
@@ -170,6 +173,7 @@ const (
 	mSaveFailedFmt
 	mQuitTitle
 	mQuitDiscardFmt
+	mQuitDiscardReset
 	mAllowTitleFmt
 	mAllowInput
 	mAllowAddFmt
@@ -212,6 +216,7 @@ const (
 	mWizStep3
 	mWizWelcome
 	mWizLoggedInFmt
+	mWizSkipLogin
 	mWizPresetIntro
 	mWizDone
 	mWizSnippetIntro
@@ -283,7 +288,9 @@ var messages = map[msgID]tools.Text{
 	mNoChanges:                {EN: "No changes to save.", JA: "保存する変更はありません。"},
 	mSaveDisabledNoKeychain:   {EN: "Saving is disabled: without the OS keychain the config cannot be signed.", JA: "保存できません: OS キーチェーンがないため設定に署名できません。"},
 	mSaveDisabledUnverifiable: {EN: "Saving is disabled: the OS keychain is needed to verify and sign the config.", JA: "保存できません: 設定の検証と署名には OS キーチェーンが必要です。"},
+	mLoginDisabledNoKeychain:  {EN: "Login is unavailable: the OS keychain is needed to store credentials.", JA: "ログインできません: 認証情報の保存には OS キーチェーンが必要です。"},
 	mCtrlCWarnFmt:             {EN: "%d unsaved changes. Press ctrl+c again to quit without saving.", JA: "未保存の変更 %d 件。もう一度 ctrl+c で保存せずに終了します。"},
+	mCtrlCWarnReset:           {EN: "Unsaved reset. Press ctrl+c again to quit without saving.", JA: "未保存のリセットがあります。もう一度 ctrl+c で終了します。"},
 	mFilterOnPermissions:      {EN: "The filter works on the Permissions screen (press 1).", JA: "絞り込みは権限画面で使えます (1 を押してください)。"},
 	mSavedCountFmt:            {EN: "Saved %d changes.", JA: "%d 件の変更を保存しました。"},
 	mRecovered:                {EN: "Config re-signed: tools follow it again.", JA: "設定を再署名しました。ツールは再びこの設定に従います。"},
@@ -389,6 +396,7 @@ var messages = map[msgID]tools.Text{
 	mRiskNeutral:              {EN: "neutral", JA: "影響なし"},
 	mReviewLooserNote:         {EN: "Includes LOOSER changes (!): only y saves.", JA: "緩和 (!) を含むため、y でのみ保存できます。"},
 	mReviewSubmissionAllowFmt: {EN: "Submission allow active (programs: %s): removes per-call approval for report submission.", JA: "提出ツールが allow です (プログラム範囲: %s)。確認なしで提出できるようになります。"},
+	mReviewSubmissionOnlyY:    {EN: "Only y saves while a submission tool is set to allow.", JA: "提出ツールが allow の間は y でのみ保存できます。"},
 	mReviewEnterRejected:      {EN: "enter does not save looser changes. Press y to save or esc to keep editing.", JA: "緩和を含む変更は enter では保存しません。y で保存、esc で編集に戻ります。"},
 	mReviewStricterNote:       {EN: "Stricter or neutral changes only: enter or y saves.", JA: "強化または影響なしの変更のみ: enter か y で保存します。"},
 	mResignNote:               {EN: "Re-signing makes h1ctl trust and enforce exactly this config. Only y re-signs.", JA: "再署名すると h1ctl はこの設定を信頼して適用します。y でのみ再署名します。"},
@@ -399,6 +407,7 @@ var messages = map[msgID]tools.Text{
 	mSaveFailedFmt:            {EN: "Save failed: %s", JA: "保存に失敗しました: %s"},
 	mQuitTitle:                {EN: "Quit", JA: "終了"},
 	mQuitDiscardFmt:           {EN: "Discard %d unsaved changes?", JA: "未保存の変更 %d 件を破棄しますか?"},
+	mQuitDiscardReset:         {EN: "Discard unsaved reset?", JA: "未保存のリセットを破棄しますか?"},
 	mAllowTitleFmt:            {EN: "Program allowlist (%d)", JA: "プログラム許可リスト (%d)"},
 	mAllowInput:               {EN: "Add or filter:", JA: "追加 / 絞り込み:"},
 	mAllowAddFmt:              {EN: "add %s", JA: "%s を追加"},
@@ -440,6 +449,7 @@ var messages = map[msgID]tools.Text{
 	mWizStep3:        {EN: "3 Done", JA: "3 完了"},
 	mWizWelcome:      {EN: "Welcome. h1ctl lets AI agents use the HackerOne Hacker API only within the permissions you set.", JA: "ようこそ。h1ctl は AI エージェントによる HackerOne Hacker API の利用を、あなたが決めた権限の範囲に制限します。"},
 	mWizLoggedInFmt:  {EN: "Logged in as @%s (%s). Press enter to continue, or type new credentials to replace them.", JA: "@%s (%s) としてログイン済みです。enter で続行するか、新しい認証情報を入力して置き換えます。"},
+	mWizSkipLogin:    {EN: "Skip login for now (set proxy or log in later)", JA: "今はログインをスキップ (後でプロキシ設定やログインが可能)"},
 	mWizPresetIntro:  {EN: "Choose what AI agents may do. You can change every tool later with h1ctl config.", JA: "AI エージェントに許可する範囲を選んでください。各ツールは後で h1ctl config から変更できます。"},
 	mWizDone:         {EN: "Setup complete: your config is signed and enforced.", JA: "セットアップ完了: 設定は署名され、適用されています。"},
 	mWizSnippetIntro: {EN: "Add this block to CLAUDE.md or AGENTS.md so agents use h1ctl correctly:", JA: "エージェントが h1ctl を正しく使えるよう、次の内容を CLAUDE.md か AGENTS.md に追加してください:"},

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,8 +20,8 @@ import (
 	"github.com/Aero123421/h1ctl/internal/tty"
 )
 
-// maxAttachmentBytes bounds uploads.
-const maxAttachmentBytes = 100 << 20
+// maxAttachmentBytes bounds uploads (shared with policy.MaxAttachmentBytes).
+const maxAttachmentBytes = policy.MaxAttachmentBytes
 
 // runGroup dispatches "h1ctl <group> <action> ...".
 func (a *app) runGroup(group string, args []string) int {
@@ -74,7 +76,7 @@ func (a *app) runTool(t tools.Tool, argv []string) int {
 			fmt.Fprintf(a.env.Stderr, "h1ctl: warning: could not bind the config directory in the keychain: %s\n", cleanText(err.Error()))
 		}
 	}
-	c.entry = audit.Entry{Tool: id, Program: inv.program, InputHash: inputDigest(inv)}
+	c.entry = audit.Entry{Tool: id, Program: inv.program, InputHash: inputDigest(inv, "")}
 	force, reason := forcedReadOnly(c.loaded, c.creds)
 	c.in = policy.Input{
 		Tool: t, State: c.loaded.State, StateProblem: c.loaded.Problem, Config: c.loaded.Config,
@@ -104,14 +106,20 @@ func (a *app) runTool(t tools.Tool, argv []string) int {
 		}
 		// The body can name the program (team_handle) and is part of the
 		// input digest.
-		c.entry.Program, c.entry.InputHash = inv.program, inputDigest(inv)
+		c.entry.Program, c.entry.InputHash = inv.program, inputDigest(inv, "")
 	}
 	f := a.gatherFacts(c)
 	// The attachment fact holds the file and directories it opened; release
 	// them however the call ends.
 	defer c.in.Attachment.Close()
 	if f != nil {
+		if f.code == string(policy.CodeRateLimited) || f.code == string(policy.CodeProgramUnresolved) {
+			return a.abortAs(c, f, audit.DecisionDeny, audit.OutcomeBlocked)
+		}
 		return a.abort(c, f, audit.DecisionNone)
+	}
+	if att := c.in.Attachment; att != nil && att.SHA256 != "" {
+		c.entry.InputHash = inputDigest(inv, att.SHA256)
 	}
 	if c.decision = policy.Evaluate(c.in); c.decision.Denied() || inv.dryRun {
 		return a.denyOrReport(c)
@@ -133,6 +141,9 @@ func (a *app) runTool(t tools.Tool, argv []string) int {
 		case f != nil && f.code == codeCancelled:
 			return a.abortAs(c, f, audit.DecisionCancelled, audit.OutcomeCancelled)
 		case f != nil: // the target of a submission call could not be verified
+			if f.code == string(policy.CodeProgramUnresolved) || f.code == string(policy.CodeRateLimited) {
+				return a.abortAs(c, f, audit.DecisionDeny, audit.OutcomeBlocked)
+			}
 			return a.abort(c, f, audit.DecisionNone)
 		case !approved:
 			f := fail(codeCancelled, "the user declined to run %s", id)
@@ -259,8 +270,8 @@ func (a *app) approve(c *call) (bool, *failure) {
 		upload = fmt.Sprintf("%s (%d bytes)", att.Path, att.Size)
 	}
 	ok, err := tty.Approve(term, tty.Prompt{
-		Tool: t, Account: c.creds.creds.Username, Program: program, Title: tg.title, Severity: tg.severity,
-		Summary: c.inv.summary(), Detail: c.inv.detail(), Upload: upload, Lang: string(c.loaded.Config.Display.Language),
+		Tool: t, Account: c.creds.creds.Username, Program: program, Title: tg.title, State: tg.state, Severity: tg.severity,
+		Summary: c.inv.summary(), Detail: c.detail(), Upload: upload, Lang: string(c.loaded.Config.Display.Language),
 	}, a.env.Sleep)
 	if err != nil {
 		return false, fail(codeCancelled, "the approval prompt failed: %v", err)
@@ -269,7 +280,11 @@ func (a *app) approve(c *call) (bool, *failure) {
 }
 
 // verifyTarget resolves the target of a submission call, unless the
-// allowlist already did, and fails unless the target names a program.
+// allowlist already did. For reports.create and listed-program mode it fails
+// closed unless the target names a program. For intents.submit in ProgramsAll
+// mode, HackerOne's live GET /v1/hackers/report_intents/{id} does not return
+// a program relationship; once the lookup succeeds and matches the intent ID,
+// the approval prompt proceeds with an explicit unknown-program warning.
 func (a *app) verifyTarget(c *call) *failure {
 	if c.target == nil {
 		tg, err := a.resolveTarget(c.client, c.inv)
@@ -278,7 +293,15 @@ func (a *app) verifyTarget(c *call) *failure {
 		}
 		c.target = &tg
 	}
+	if c.target.program != "" && c.entry.Program == "" &&
+		(c.loaded.Config.Programs.Mode == config.ProgramsAll || c.loaded.Config.Allows(c.target.program)) {
+		c.entry.Program = c.target.program
+	}
 	if c.target.program == "" && c.target.programID == "" {
+		if c.loaded.Config.Programs.Mode == config.ProgramsAll &&
+			c.inv.tool.ID == "intents.submit" && c.target.verified {
+			return nil
+		}
 		return fail(string(policy.CodeProgramUnresolved),
 			"%s must show the human which program it goes to, but %s", c.inv.tool.ID, c.target.problem)
 	}
@@ -293,6 +316,7 @@ func (a *app) dryRun(c *call) int {
 	if err != nil {
 		return a.abort(c, asFailure(err), audit.DecisionNone)
 	}
+	sanitizedReq := sanitize.Value(previewValue(preview), a.sanitizeOpts(c.loaded.Config))
 	data := map[string]any{
 		"dry_run":    true,
 		"decision":   c.decision.Verdict.String(),
@@ -300,7 +324,7 @@ func (a *app) dryRun(c *call) int {
 		"step":       int(c.decision.Step),
 		"message":    cleanText(c.decision.Message),
 		"submission": t.Submission(),
-		"request":    sanitize.Value(previewValue(preview), a.sanitizeOpts(c.loaded.Config)),
+		"request":    sanitizedReq,
 	}
 	// A program learned by looking up the target is shown only when it is
 	// allowlisted; otherwise a dry run would reveal which program a report
@@ -317,9 +341,9 @@ func (a *app) dryRun(c *call) int {
 	case policy.Ask:
 		decision = audit.DecisionApprovalRequired
 		data["approval"] = "the user must approve this call in an interactive terminal"
-		data["hint"] = policy.ApprovalHint(t, c.inv.args)
+		data["hint"] = cleanText(policy.ApprovalHint(t, c.inv.args))
 	}
-	out := a.ok(string(t.ID), data, nil, newMeta(false, false))
+	out := a.ok(string(t.ID), data, nil, newMeta(false, sanitize.HasTruncated(sanitizedReq)))
 	c.entry.Decision, c.entry.Reason, c.entry.Outcome, c.entry.ExitCode = decision, string(c.decision.Code), audit.OutcomeDryRun, ExitOK
 	a.record(c.entry, out)
 	return ExitOK
@@ -415,6 +439,19 @@ func uploadContent(att *policy.AttachmentFact) (io.ReadSeeker, int64, *failure) 
 	case fi.Size() > maxAttachmentBytes:
 		return reject("%s is larger than %d MiB", att.Path, maxAttachmentBytes>>20)
 	}
+	if att.SHA256 != "" {
+		h := sha256.New()
+		n, err := io.Copy(h, io.LimitReader(f, maxAttachmentBytes+1))
+		if err != nil {
+			return reject("%v", err)
+		}
+		if n != att.Size || hex.EncodeToString(h.Sum(nil)) != att.SHA256 {
+			return reject("%s content changed after it was checked", att.Path)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return reject("%v", err)
+		}
+	}
 	return f, fi.Size(), nil
 }
 
@@ -426,15 +463,16 @@ func (a *app) sanitizeOpts(cfg config.Config) sanitize.Options {
 	return sanitize.Options{Level: level, MaxFieldLength: cfg.Output.MaxFieldLength}
 }
 
-// inputDigest is the audit input_hash: a SHA-256 over the tool, its flags and
-// the request body, so identical calls can be correlated without storing
-// what they contained.
-func inputDigest(inv *invocation) string {
+// inputDigest is the audit input_hash: a SHA-256 over the tool, its flags,
+// the request body and any attachment digest, so identical calls can be
+// correlated without storing what they contained.
+func inputDigest(inv *invocation, attachSHA256 string) string {
 	canonical, _ := json.Marshal(struct {
-		Tool string       `json:"tool"`
-		Args []policy.Arg `json:"args"`
-		Body string       `json:"body_sha256,omitempty"`
-	}{Tool: string(inv.tool.ID), Args: inv.args, Body: digestOrEmpty(inv.body)})
+		Tool       string       `json:"tool"`
+		Args       []policy.Arg `json:"args"`
+		Body       string       `json:"body_sha256,omitempty"`
+		Attachment string       `json:"attachment_sha256,omitempty"`
+	}{Tool: string(inv.tool.ID), Args: inv.args, Body: digestOrEmpty(inv.body), Attachment: attachSHA256})
 	return audit.Digest(canonical)
 }
 
@@ -445,8 +483,11 @@ func digestOrEmpty(b []byte) string {
 	return audit.Digest(b)
 }
 
-// detail renders the full input for the prompt's "v" view.
-func (inv *invocation) detail() string {
+// detail renders the full input for the prompt's "v" view, bounding individual
+// string fields so one large field (e.g. "impact") cannot starve later keys
+// (e.g. "vulnerability_information") before tty.Approve truncates the block.
+func (c *call) detail() string {
+	inv := c.inv
 	flags := map[string]any{}
 	for _, a := range inv.args {
 		if a.Bool {
@@ -455,9 +496,13 @@ func (inv *invocation) detail() string {
 			flags[a.Name] = a.Value
 		}
 	}
+	fieldOpts := sanitize.Options{Level: sanitize.Strict, MaxFieldLength: 4000}
 	v := map[string]any{"tool": string(inv.tool.ID), "flags": flags}
 	if inv.attrs != nil {
-		v["body"] = inv.attrs
+		v["body"] = sanitize.Value(inv.attrs, fieldOpts)
+	}
+	if c.target != nil && c.target.detail != nil {
+		v["fetched_intent"] = sanitize.Value(c.target.detail, fieldOpts)
 	}
 	out, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {

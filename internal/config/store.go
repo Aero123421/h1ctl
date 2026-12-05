@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/Aero123421/h1ctl/internal/filelock"
 )
@@ -57,7 +60,10 @@ func (s State) String() string {
 }
 
 // FailsClosed reports whether every tool must be denied in this state.
-func (s State) FailsClosed() bool { return s == StateTampered || s == StateUnverifiable }
+// Uses an allowlist so the zero value or any unknown State fails closed.
+func (s State) FailsClosed() bool {
+	return s != StateVerified && s != StateFirstRun && s != StateNoKeychain
+}
 
 // Loaded is the result of loading the configuration.
 type Loaded struct {
@@ -85,13 +91,17 @@ type Store struct {
 	Keyring Keyring
 }
 
-// DefaultDir returns os.UserConfigDir()/h1ctl.
+// DefaultDir returns os.UserConfigDir()/h1ctl, requiring an absolute path so
+// a relative HOME / AppData can never weaken keychain directory binding.
 func DefaultDir() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "h1ctl"), nil
+	if !filepath.IsAbs(base) {
+		return "", fmt.Errorf("config directory %q must be an absolute path", base)
+	}
+	return filepath.Clean(filepath.Join(base, "h1ctl")), nil
 }
 
 // ConfigPath returns the config file path.
@@ -139,6 +149,11 @@ func (s Store) Load() Loaded {
 	if !snap.pending() && !l.State.FailsClosed() {
 		return l
 	}
+	// Do not create directories or lock files in an unrelated directory when
+	// the keychain is already bound elsewhere or s.Dir is not absolute.
+	if !filepath.IsAbs(s.Dir) || (snap.keyErr == nil && !snap.rec.boundTo(s.Dir)) {
+		return l
+	}
 	unlock, err := s.lock()
 	if err != nil {
 		return l
@@ -171,18 +186,40 @@ func (s Store) read() snapshot {
 	return snap
 }
 
+const maxConfigBytes = 1 << 20
+
+var errNotRegularFile = errors.New("not a regular file")
+
 // readConfig reads the config file. Anything but a regular file in its place
-// (a FIFO would block the read, maybe under the config lock) is an error, so
-// Load fails closed at once.
+// (a FIFO would block the read, maybe under the config lock) is rejected with
+// errNotRegularFile so Load fails closed as tampered rather than unverifiable.
 func (s Store) readConfig() ([]byte, error) {
 	fi, err := os.Lstat(s.ConfigPath())
 	if err != nil {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", s.ConfigPath())
+		return nil, fmt.Errorf("%s is %w", s.ConfigPath(), errNotRegularFile)
 	}
-	return os.ReadFile(s.ConfigPath())
+	f, err := os.Open(s.ConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if fi, err = f.Stat(); err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is %w", s.ConfigPath(), errNotRegularFile)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxConfigBytes {
+		return nil, fmt.Errorf("%s exceeds %d bytes", s.ConfigPath(), maxConfigBytes)
+	}
+	return data, nil
 }
 
 // pending reports whether the record holds a write in progress.
@@ -211,6 +248,9 @@ func (s Store) judge(snap snapshot) Loaded {
 	rec, keyErr := snap.rec, snap.keyErr
 	fileMissing := errors.Is(snap.fileErr, fs.ErrNotExist)
 	if snap.fileErr != nil && !fileMissing {
+		if errors.Is(snap.fileErr, errNotRegularFile) && !IsUnavailable(keyErr) {
+			return snap.fail(StateTampered, fmt.Sprintf("cannot read %s: %v", s.ConfigPath(), snap.fileErr))
+		}
 		return snap.fail(StateUnverifiable, fmt.Sprintf("cannot read %s: %v", s.ConfigPath(), snap.fileErr))
 	}
 	switch {
@@ -267,6 +307,9 @@ func (s Store) judge(snap snapshot) Loaded {
 // stops it at, Load can tell from the keychain whether the save reached the
 // disk.
 func (s Store) Save(c Config, expectedRevision uint64) (Config, error) {
+	if !filepath.IsAbs(s.Dir) {
+		return Config{}, fmt.Errorf("config directory %q must be an absolute path", s.Dir)
+	}
 	c, err := prepare(c)
 	if err != nil {
 		return Config{}, err
@@ -300,13 +343,13 @@ func (s Store) Save(c Config, expectedRevision uint64) (Config, error) {
 			return Config{}, fmt.Errorf("completing an interrupted save: %w", err)
 		}
 	}
-	if (exists && unverifiedRevision(data) != expectedRevision) || (!exists && expectedRevision != 0) {
+	if rec.Revision != expectedRevision || (exists && unverifiedRevision(data) != expectedRevision) || (!exists && expectedRevision != 0) {
 		return Config{}, ErrConflict
 	}
 	if c.Revision, err = nextRevision(floor); err != nil {
 		return Config{}, err
 	}
-	rec.Dir = s.Dir
+	rec.Dir = filepath.Clean(s.Dir)
 	return c, s.commit(c, rec)
 }
 
@@ -316,6 +359,9 @@ func (s Store) Save(c Config, expectedRevision uint64) (Config, error) {
 // file being replaced is untrusted, so neither its revision nor c's can
 // steer the counter (a planted maximum would otherwise wrap it to zero).
 func (s Store) Recover(c Config) (Config, error) {
+	if !filepath.IsAbs(s.Dir) {
+		return Config{}, fmt.Errorf("config directory %q must be an absolute path", s.Dir)
+	}
 	c, err := prepare(c)
 	if err != nil {
 		return Config{}, err
@@ -334,7 +380,7 @@ func (s Store) Recover(c Config) (Config, error) {
 	if c.Revision, err = nextRevision(floor); err != nil {
 		return Config{}, err
 	}
-	rec, err := newKeyRecord(floor, s.Dir)
+	rec, err := newKeyRecord(floor, filepath.Clean(s.Dir))
 	if err != nil {
 		return Config{}, err
 	}
@@ -347,15 +393,19 @@ func (s Store) Recover(c Config) (Config, error) {
 // closed even before any config was saved. It only acts in the first-run
 // state and never touches a record that is already bound.
 func (s Store) Bind() error {
+	if !filepath.IsAbs(s.Dir) {
+		return fmt.Errorf("config directory %q must be an absolute path", s.Dir)
+	}
 	unlock, err := s.lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	rec, err := loadKeyRecord(s.Keyring)
+	cleanDir := filepath.Clean(s.Dir)
 	switch {
 	case errors.Is(err, ErrNotFound):
-		if rec, err = newKeyRecord(0, s.Dir); err != nil {
+		if rec, err = newKeyRecord(0, cleanDir); err != nil {
 			return err
 		}
 	case err != nil:
@@ -363,7 +413,7 @@ func (s Store) Bind() error {
 	case rec.Dir != "":
 		return nil
 	default:
-		rec.Dir = s.Dir
+		rec.Dir = cleanDir
 	}
 	return storeKeyRecord(s.Keyring, rec)
 }
@@ -432,7 +482,9 @@ func (s Store) commit(c Config, rec keyRecord) error {
 		// The error can come after the rename (syncing the directory), so
 		// settle from what is on disk instead of assuming the write was lost.
 		cur, curErr := s.readConfig()
-		_, _ = s.settle(rec, cur, curErr)
+		if settled, serr := s.settle(rec, cur, curErr); serr == nil && settled.Revision == c.Revision {
+			return nil
+		}
 		return err
 	}
 	rec.Revision, rec.Saved = c.Revision, true
@@ -488,9 +540,22 @@ func pendingFate(rec keyRecord, data []byte, fileErr error) (landed, lost bool) 
 }
 
 // boundTo reports whether the record signs for dir. A record from before
-// directories were bound signs for any.
+// directories were bound signs for any absolute dir. Relative paths never match.
 func (r keyRecord) boundTo(dir string) bool {
-	return r.Dir == "" || filepath.Clean(r.Dir) == filepath.Clean(dir)
+	if !filepath.IsAbs(dir) {
+		return false
+	}
+	if r.Dir == "" {
+		return true
+	}
+	if !filepath.IsAbs(r.Dir) {
+		return false
+	}
+	a, b := filepath.Clean(r.Dir), filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 // unverifiedRevision reads the revision of a config file without verifying

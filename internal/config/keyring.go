@@ -169,11 +169,13 @@ func (k osKeyring) call(service, account string, write bool, op func() (string, 
 	}
 	done := make(chan keychainResult, 1)
 	go func() {
+		defer func() {
+			if write {
+				e.writes.Add(-1)
+			}
+			<-e.slot // the backend returned: let the next call to this entry in
+		}()
 		val, err := op()
-		if write {
-			e.writes.Add(-1)
-		}
-		<-e.slot // the backend returned: let the next call to this entry in
 		done <- keychainResult{val, err}
 	}()
 	select {

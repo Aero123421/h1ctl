@@ -81,6 +81,24 @@ func fieldLengths(m Model) []int {
 	return slices.Compact(vals)
 }
 
+func formatFieldLength(n int) string {
+	if n >= 1000 && n%1000 == 0 {
+		return strconv.Itoa(n/1000) + "k"
+	}
+	return strconv.Itoa(n)
+}
+
+func parseFieldLength(s string) (int, bool) {
+	if base, ok := strings.CutSuffix(s, "k"); ok {
+		if n, err := strconv.Atoi(base); err == nil && n > 0 {
+			return n * 1000, true
+		}
+		return 0, false
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n > 0
+}
+
 var settingSections = []settingSection{
 	{mSecAccount, []setting{
 		{id: setLogin, label: mSetLogin, help: mHelpLogin, hint: mEnterOpen, open: (*Model).openLogin},
@@ -108,12 +126,12 @@ var settingSections = []settingSection{
 				vals := fieldLengths(m)
 				out := make([]string, len(vals))
 				for i, v := range vals {
-					out[i] = strconv.Itoa(v)
+					out[i] = formatFieldLength(v)
 				}
 				return out, slices.Index(vals, m.st.draft.Output.MaxFieldLength)
 			},
 			choose: func(c *config.Config, v string) {
-				if n, err := strconv.Atoi(v); err == nil {
+				if n, ok := parseFieldLength(v); ok {
 					c.Output.MaxFieldLength = n
 				}
 			},
@@ -269,6 +287,12 @@ func (m *Model) settingsKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		vals, cur := row.choices(*m)
+		if len(vals) == 0 {
+			return nil, true
+		}
+		if cur < 0 || cur >= len(vals) {
+			cur = 0
+		}
 		next := step(vals, vals[cur], direction(msg))
 		m.stage("", func(c *config.Config) { row.choose(c, next) })
 	case is(msg, keyEnter):
@@ -354,7 +378,15 @@ func (m Model) settingPanel(th theme, row *setting, w, h int) []string {
 		lines = append(lines, wrapStyled(th.secondary, tr(lang, row.help), iw, h)...)
 		if v := strings.TrimSpace(m.settingValue(th, row)); v != "" || row.hint != 0 {
 			lines = append(lines, "", th.rule(iw), "")
-			if v != "" {
+			if row.choices != nil && width(v) > iw {
+				vals, cur := row.choices(m)
+				lines = append(lines, wrapChoices(th, vals, cur, func(i int) tone {
+					if row.toneOf == nil {
+						return toneInfo
+					}
+					return row.toneOf(vals[i])
+				}, iw)...)
+			} else if v != "" {
 				lines = append(lines, clip(v, iw))
 			}
 			if row.hint != 0 {
@@ -453,8 +485,40 @@ func (m *Model) connDone(msg connMsg) tea.Cmd {
 }
 
 func (m *Model) openLogin() tea.Cmd {
+	if m.trust == config.StateNoKeychain || config.IsUnavailable(m.acct.err) {
+		return m.notify(toastError, tr(m.lang(), mLoginDisabledNoKeychain))
+	}
 	m.overlay = &loginOverlay{form: newLoginForm()}
 	return nil
+}
+
+// wrapChoices lays out choice cells across lines of at most w cells so wide
+// choice sets (like Max field length) never clip off the side card.
+func wrapChoices(th theme, vals []string, active int, toneOf func(i int) tone, w int) []string {
+	var (
+		lines []string
+		cur   strings.Builder
+		cw    int
+	)
+	for i, v := range vals {
+		cell := th.muted.Render(" " + v + " ")
+		if i == active {
+			cell = th.pill(toneOf(i), v)
+		}
+		seg := cell + " "
+		sw := width(seg)
+		if cw > 0 && cw+sw > w {
+			lines = append(lines, strings.TrimRight(cur.String(), " "))
+			cur.Reset()
+			cw = 0
+		}
+		cur.WriteString(seg)
+		cw += sw
+	}
+	if cur.Len() > 0 {
+		lines = append(lines, strings.TrimRight(cur.String(), " "))
+	}
+	return lines
 }
 
 func (m *Model) openLogout() tea.Cmd {
