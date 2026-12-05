@@ -75,11 +75,11 @@ func tool(t *testing.T, id tools.ID) tools.Tool {
 func TestApprove(t *testing.T) {
 	get := Prompt{Tool: tool(t, "reports.get"), Program: "acme", Summary: "--id 12345", Detail: `{"id":"12345"}`}
 	cases := []struct {
-		name  string
+		name   string
 		prompt Prompt
-		pre   string
-		after []string
-		want  bool
+		pre    string
+		after  []string
+		want   bool
 	}{
 		{"explicit y runs", get, "", []string{"y"}, true},
 		{"capital Y runs", get, "", []string{"Y"}, true},
