@@ -4,7 +4,7 @@
  Welcome. h1ctl lets AI agents use the HackerOne Hacker API only within the
  permissions you set.
  
- Username (API token identifier)
+ HackerOne username
  | alice_h1                                                                    
  
  API token

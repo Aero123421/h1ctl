@@ -10,8 +10,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/Aero123421/h1ctl/internal/filelock"
 )
@@ -418,22 +420,80 @@ func (s Store) Bind() error {
 	return storeKeyRecord(s.Keyring, rec)
 }
 
+var (
+	keyringLocksMu sync.Mutex
+	keyringLocks   = map[any]*sync.Mutex{}
+	fallbackKRLock sync.Mutex
+)
+
+func processKeyringMutex(kr Keyring) *sync.Mutex {
+	if kr == nil {
+		return &fallbackKRLock
+	}
+	if !reflect.TypeOf(kr).Comparable() {
+		return &fallbackKRLock
+	}
+	keyringLocksMu.Lock()
+	defer keyringLocksMu.Unlock()
+	m, ok := keyringLocks[kr]
+	if !ok {
+		m = &sync.Mutex{}
+		keyringLocks[kr] = m
+	}
+	return m
+}
+
+// lockKeyring serializes all config-signing-key writers sharing kr, even when
+// they target different config directories (e.g. Save in an old directory vs
+// Recover in a new directory). Always acquired before the per-directory lock.
+func lockKeyring(kr Keyring) (func(), error) {
+	mu := processKeyringMutex(kr)
+	mu.Lock()
+	var osFile *os.File
+	if _, isOS := kr.(osKeyring); isOS {
+		f, err := openSharedKeyringLock()
+		if err != nil {
+			mu.Unlock()
+			return nil, err
+		}
+		if err := filelock.Lock(f); err != nil {
+			_ = f.Close()
+			mu.Unlock()
+			return nil, err
+		}
+		osFile = f
+	}
+	return func() {
+		if osFile != nil {
+			_ = filelock.Unlock(osFile)
+			_ = osFile.Close()
+		}
+		mu.Unlock()
+	}, nil
+}
+
 // lock takes the exclusive config lock, which serializes every writer of
-// the config file and its keychain record across processes. The lock does
-// not nest, not even within one process: only exported methods take it,
-// once, and the helpers they call assume it is held.
+// the config file and its keychain record across processes and directories.
+// The lock does not nest, not even within one process: only exported methods
+// take it, once, and the helpers they call assume it is held.
 func (s Store) lock() (unlock func(), err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("cannot lock the config: %w", err)
 		}
 	}()
+	unlockKR, err := lockKeyring(s.Keyring)
+	if err != nil {
+		return nil, err
+	}
 	if err := EnsurePrivateDir(s.Dir); err != nil {
+		unlockKR()
 		return nil, err
 	}
 	path := filepath.Join(s.Dir, "config.lock")
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
+		unlockKR()
 		return nil, err
 	}
 	if err = RestrictFile(path); err == nil {
@@ -441,6 +501,7 @@ func (s Store) lock() (unlock func(), err error) {
 	}
 	if err != nil {
 		_ = f.Close()
+		unlockKR()
 		return nil, err
 	}
 	return func() {
@@ -452,6 +513,7 @@ func (s Store) lock() (unlock func(), err error) {
 		}
 		_ = filelock.Unlock(f)
 		_ = f.Close()
+		unlockKR()
 	}, nil
 }
 

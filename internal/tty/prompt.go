@@ -47,8 +47,13 @@ type Prompt struct {
 var (
 	// lineOpts escapes line breaks and tabs too, so a value can never start
 	// a prompt row of its own.
-	lineOpts   = sanitize.Options{Level: sanitize.Strict, MaxFieldLength: 300, SingleLine: true}
-	detailOpts = sanitize.Options{Level: sanitize.Strict, MaxFieldLength: 20000}
+	lineOpts = sanitize.Options{Level: sanitize.Strict, MaxFieldLength: 300, SingleLine: true}
+	// detailPageLines is how many wrapped lines one "v" press shows before
+	// paging to the next slice, so the human can inspect the entire input
+	// (including long PoCs and fetched intents) without truncation.
+	detailPageLines = 40
+	detailFullOpts  = sanitize.Options{Level: sanitize.Strict}
+	detailOpts      = sanitize.Options{Level: sanitize.Strict, MaxFieldLength: 20000}
 )
 
 // Approve shows p on t and reports whether the human explicitly answered y.
@@ -64,22 +69,31 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 	}
 	msg := promptText(p.Lang)
 	w := &crlfWriter{t: t}
-
-	w.printf("\n%s\n", msg.header(p.Tool.Submission()))
 	cols := width(t)
+
+	w.printf("\n%s\n", strings.Join(wrapCells(msg.header(p.Tool.Submission()), max(1, cols-1)), "\n"))
 	labelWidth := msg.labelWidth()
 	// Values wrap here, at the terminal's width, with every continuation
 	// indented to the value column: left to the terminal, a long value would
-	// soft-wrap and its tail could start a line that reads as a row.
+	// soft-wrap and its tail could start a line that reads as a row. On very
+	// narrow terminals where the value column would be cramped, the value
+	// starts on the next line indented 4 cells so no line ever exceeds cols.
 	indent := 2 + labelWidth + 1
 	row := func(label, value string) {
 		if value == "" {
 			return
 		}
-		lines := wrapCells(value, max(20, cols-indent-1))
-		w.printf("  %s %s\n", padLabel(label, labelWidth), lines[0])
-		for _, l := range lines[1:] {
-			w.printf("%s%s\n", strings.Repeat(" ", indent), l)
+		if avail := cols - indent - 1; avail >= 12 {
+			lines := wrapCells(value, avail)
+			w.printf("  %s %s\n", padLabel(label, labelWidth), lines[0])
+			for _, l := range lines[1:] {
+				w.printf("%s%s\n", strings.Repeat(" ", indent), l)
+			}
+			return
+		}
+		w.printf("  %s\n", label)
+		for _, l := range wrapCells(value, max(1, cols-5)) {
+			w.printf("    %s\n", l)
 		}
 	}
 	row(msg.tool, fmt.Sprintf("%s  (%s)", p.Tool.ID, p.Tool.Category.Title().In(p.Lang)))
@@ -102,7 +116,7 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 	w.printf("\n")
 
 	if p.Tool.Submission() {
-		w.printf("%s\n", msg.wait)
+		w.printf("%s\n", strings.Join(wrapCells(msg.wait, max(1, cols-1)), "\n"))
 		sleep(SubmissionDelay)
 	}
 	if err := t.Flush(); err != nil {
@@ -117,7 +131,9 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 		restore()
 	}()
 
-	question := strings.Join(wrapCells(msg.question(p.Tool), cols-2), "\n")
+	question := strings.Join(wrapCells(msg.question(p.Tool), max(1, cols-2)), "\n")
+	var detailWrapped []string
+	detailPage := 0
 	for {
 		w.printf("%s ", question)
 		if w.err != nil {
@@ -126,7 +142,7 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 		var key [1]byte
 		n, err := t.Read(key[:])
 		if n == 0 || err != nil {
-			w.printf("\n%s\n", msg.cancelled)
+			w.printf("\n%s\n", strings.Join(wrapCells(msg.cancelled, max(1, cols-1)), "\n"))
 			return false, nil
 		}
 		switch key[0] {
@@ -137,12 +153,17 @@ func Approve(t Terminal, p Prompt, sleep func(time.Duration)) (bool, error) {
 			}
 			return true, nil
 		case 'v', 'V':
-			w.printf("v\n\n%s\n\n", msg.detailBlock(p.Detail, cols))
+			if detailWrapped == nil {
+				detailWrapped = wrapDetailLines(p.Detail, cols)
+			}
+			totalPages := max(1, (len(detailWrapped)+detailPageLines-1)/detailPageLines)
+			w.printf("v\n\n%s\n\n", msg.formatDetailPage(detailWrapped, detailPage, totalPages, cols))
+			detailPage = (detailPage + 1) % totalPages
 			if err := t.Flush(); err != nil {
 				return false, fmt.Errorf("flushing terminal input: %w", err)
 			}
 		default:
-			w.printf("\n%s\n", msg.cancelled)
+			w.printf("\n%s\n", strings.Join(wrapCells(msg.cancelled, max(1, cols-1)), "\n"))
 			return false, nil
 		}
 	}
@@ -318,7 +339,7 @@ type promptMessages struct {
 	effect, unknown, programUnknown                               string
 	viewHint, wait, cancelled                                     string
 	runQuestion, humanQuestion                                    string
-	detailStart, detailEnd                                        string
+	detailStart, detailEnd, detailPageFmt, detailEndPageFmt       string
 }
 
 // labelWidth is the display width of the widest row label, and at least 9
@@ -331,18 +352,47 @@ func (m promptMessages) labelWidth() int {
 	return w
 }
 
-// detailBlock frames the sanitized full input between start and end markers
-// and prefixes each of its lines with "  | ", wrapping long lines at the
-// terminal's width cols, so no line of it can pass for a prompt row.
-func (m promptMessages) detailBlock(detail string, cols int) string {
-	var b strings.Builder
-	b.WriteString("  " + m.detailStart + "\n")
-	for _, line := range strings.Split(clean(detail, detailOpts), "\n") {
-		for _, part := range wrapCells(line, max(20, cols-5)) {
-			b.WriteString("  | " + part + "\n")
+// wrapDetailLines sanitizes and wraps detail once for cols so pages can be
+// formatted on demand without eagerly materializing all page strings.
+func wrapDetailLines(detail string, cols int) []string {
+	var wrapped []string
+	wrapW := max(1, cols-5)
+	for _, line := range strings.Split(clean(detail, detailFullOpts), "\n") {
+		wrapped = append(wrapped, wrapCells(line, wrapW)...)
+	}
+	return wrapped
+}
+
+// formatDetailPage renders page p (0-based) of wrapped detail lines, wrapping
+// header and footer markers to cols so no line ever overflows narrow terminals.
+func (m promptMessages) formatDetailPage(wrapped []string, p, totalPages, cols int) string {
+	markerW := max(1, cols-3)
+	writeMarker := func(b *strings.Builder, s string, trailingNL bool) {
+		lines := wrapCells(s, markerW)
+		for i, l := range lines {
+			b.WriteString("  " + l)
+			if i+1 < len(lines) || trailingNL {
+				b.WriteByte('\n')
+			}
 		}
 	}
-	b.WriteString("  " + m.detailEnd)
+	start := min(len(wrapped), p*detailPageLines)
+	end := min(len(wrapped), start+detailPageLines)
+	var b strings.Builder
+	if p == 0 {
+		writeMarker(&b, m.detailStart, true)
+	}
+	for _, part := range wrapped[start:end] {
+		b.WriteString("  | " + part + "\n")
+	}
+	switch {
+	case totalPages == 1:
+		writeMarker(&b, m.detailEnd, false)
+	case p+1 < totalPages:
+		writeMarker(&b, fmt.Sprintf(m.detailPageFmt, p+1, totalPages), false)
+	default:
+		writeMarker(&b, fmt.Sprintf(m.detailEndPageFmt, m.detailEnd, p+1, totalPages), false)
+	}
 	return b.String()
 }
 
@@ -379,7 +429,12 @@ func wrapCells(s string, w int) []string {
 	var cur []rune
 	cells := 0
 	for _, r := range s {
-		rw := cellWidth(string(r))
+		var rw int
+		if r >= 0x20 && r < 0x7f {
+			rw = 1
+		} else {
+			rw = cellWidth(string(r))
+		}
 		if cells+rw > w && len(cur) > 0 {
 			cut, rest := len(cur), len(cur)
 			if i := lastSpace(cur); i > 0 {
@@ -421,48 +476,52 @@ func (m promptMessages) question(t tools.Tool) string {
 func promptText(lang string) promptMessages {
 	if lang == "ja" {
 		return promptMessages{
-			headerAsk:      "h1ctl needs your OK (承認が必要です)",
-			headerHuman:    "h1ctl needs your OK (レポート提出の確認)",
-			tool:           "ツール",
-			account:        "アカウント",
-			upload:         "送信ファイル",
-			title:          "タイトル",
-			program:        "プログラム",
-			state:          "状態",
-			severity:       "深刻度",
-			input:          "入力",
-			effect:         "影響",
-			unknown:        "(不明)",
-			programUnknown: "(不明 — HackerOne API が返さないため HackerOne 画面で提出先を確認してください)",
-			viewHint:       "(v で全体を表示)",
-			wait:           "内容を確認してください。1 秒間はキー入力を無視します。",
-			cancelled:      "キャンセルしました。何も送信していません。",
-			runQuestion:    "%s を実行しますか? y で実行、それ以外のキーでキャンセル [y/N]",
-			humanQuestion:  "%s を実行してプログラムに送信しますか? y で実行、それ以外のキーでキャンセル [y/N]",
-			detailStart:    "--- full input (入力の全体、サニタイズ済み) ---",
-			detailEnd:      "--- end of input (入力ここまで) ---",
+			headerAsk:        "h1ctl needs your OK (承認が必要です)",
+			headerHuman:      "h1ctl needs your OK (レポート提出の確認)",
+			tool:             "ツール",
+			account:          "アカウント",
+			upload:           "送信ファイル",
+			title:            "タイトル",
+			program:          "プログラム",
+			state:            "状態",
+			severity:         "深刻度",
+			input:            "入力",
+			effect:           "影響",
+			unknown:          "(不明)",
+			programUnknown:   "(不明 — HackerOne API が返さないため HackerOne 画面で提出先を確認してください)",
+			viewHint:         "(v で全体を表示)",
+			wait:             "内容を確認してください。1 秒間はキー入力を無視します。",
+			cancelled:        "キャンセルしました。何も送信していません。",
+			runQuestion:      "%s を実行しますか? y で実行、それ以外のキーでキャンセル [y/N]",
+			humanQuestion:    "%s を実行してプログラムに送信しますか? y で実行、それ以外のキーでキャンセル [y/N]",
+			detailStart:      "--- full input (入力の全体、サニタイズ済み) ---",
+			detailEnd:        "--- end of input (入力ここまで) ---",
+			detailPageFmt:    "--- %d/%d ページ (v で次ページ) ---",
+			detailEndPageFmt: "%s (%d/%d ページ)",
 		}
 	}
 	return promptMessages{
-		headerAsk:      "h1ctl needs your OK",
-		headerHuman:    "h1ctl needs your OK: REPORT SUBMISSION",
-		tool:           "tool",
-		account:        "account",
-		upload:         "upload",
-		title:          "title",
-		program:        "program",
-		state:          "state",
-		severity:       "severity",
-		input:          "input",
-		effect:         "effect",
-		unknown:        "(unknown)",
-		programUnknown: "(unknown — not returned by HackerOne; verify target program on HackerOne)",
-		viewHint:       "(press v to view the full input)",
-		wait:           "Take a moment to read this. Keys are ignored for 1 second.",
-		cancelled:      "Cancelled. Nothing was sent.",
-		runQuestion:    "Run %s? y runs it, any other key cancels [y/N]",
-		humanQuestion:  "Run %s and send it to the program? y runs it, any other key cancels [y/N]",
-		detailStart:    "--- full input (sanitized) ---",
-		detailEnd:      "--- end of input ---",
+		headerAsk:        "h1ctl needs your OK",
+		headerHuman:      "h1ctl needs your OK: REPORT SUBMISSION",
+		tool:             "tool",
+		account:          "account",
+		upload:           "upload",
+		title:            "title",
+		program:          "program",
+		state:            "state",
+		severity:         "severity",
+		input:            "input",
+		effect:           "effect",
+		unknown:          "(unknown)",
+		programUnknown:   "(unknown — not returned by HackerOne; verify target program on HackerOne)",
+		viewHint:         "(press v to view the full input)",
+		wait:             "Take a moment to read this. Keys are ignored for 1 second.",
+		cancelled:        "Cancelled. Nothing was sent.",
+		runQuestion:      "Run %s? y runs it, any other key cancels [y/N]",
+		humanQuestion:    "Run %s and send it to the program? y runs it, any other key cancels [y/N]",
+		detailStart:      "--- full input (sanitized) ---",
+		detailEnd:        "--- end of input ---",
+		detailPageFmt:    "--- page %d/%d (press v for next page) ---",
+		detailEndPageFmt: "%s (page %d/%d)",
 	}
 }

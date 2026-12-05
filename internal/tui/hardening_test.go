@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -127,4 +128,49 @@ func TestHelpOverlayKeepsKeycapsVisibleOnNarrowTerminal(t *testing.T) {
 	h := newHarness(t, newFakeBackend(t), noColorEnv(), minWidth, minHeight)
 	h.press("?")
 	h.contains("↑↓ j/k", "tab 1 2 3")
+}
+
+// R10: stale async program/connection responses from a previous account must be
+// ignored after login or logout increments acctGen.
+func TestReviewStaleAccountNetworkResults(t *testing.T) {
+	h := newTestHarness(t)
+	staleGen := h.m.acctGen
+	// Log in as a new account -> advances acctGen.
+	h.press("3", "enter")
+	typeCredentials(h)
+	h.press("enter")
+	if h.m.acctGen <= staleGen {
+		t.Fatalf("acctGen did not advance on login: %d <= %d", h.m.acctGen, staleGen)
+	}
+	// Deliver stale programsMsg and connMsg from before login.
+	h.send(programsMsg{gen: staleGen, list: []Program{{Handle: "old-secret-prog"}}})
+	if h.m.programs.fetched || len(h.m.programs.list) != 0 {
+		t.Fatalf("stale programsMsg polluted new account state: %+v", h.m.programs)
+	}
+	h.send(connMsg{gen: staleGen, err: nil})
+	if !h.m.settings.connAt.IsZero() {
+		t.Fatalf("stale connMsg polluted new account connAt: %v", h.m.settings.connAt)
+	}
+}
+
+// R12 / Issue #2: at 50x14 with 2 changes and a save conflict, the full
+// recovery guidance must remain visible (never truncated after "Quit and").
+func TestReviewNarrowConflictRecoveryGuidance(t *testing.T) {
+	h := newHarness(t, newFakeBackend(t), unicodeEnv(), minWidth, minHeight)
+	h.b.saveErr = config.ErrConflict
+	h.selectRow("programs.list")
+	h.press("right")
+	h.selectRow("scopes.list")
+	h.press("right")
+	h.press("s", "enter")
+	// Reconstruct text inside card borders to verify the full recovery sentence.
+	var text strings.Builder
+	for _, l := range strings.Split(h.screen(), "\n") {
+		text.WriteString(" ")
+		text.WriteString(strings.Trim(l, " │▎"))
+	}
+	got := strings.Join(strings.Fields(text.String()), " ")
+	if !strings.Contains(got, "Quit and run h1ctl config again to reload.") {
+		t.Errorf("50x14 conflict dialog truncated recovery guidance:\n%s", h.screen())
+	}
 }

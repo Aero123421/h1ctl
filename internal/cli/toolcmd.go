@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,6 +77,8 @@ func (a *app) runTool(t tools.Tool, argv []string) int {
 		// later run pointed elsewhere (HOME, XDG_CONFIG_HOME) fails closed.
 		if err := a.store.Bind(); err != nil {
 			fmt.Fprintf(a.env.Stderr, "h1ctl: warning: could not bind the config directory in the keychain: %s\n", cleanText(err.Error()))
+		} else {
+			c.loaded = a.store.Load()
 		}
 	}
 	c.entry = audit.Entry{Tool: id, Program: inv.program, InputHash: inputDigest(inv, "")}
@@ -151,6 +155,15 @@ func (a *app) runTool(t tools.Tool, argv []string) int {
 			return a.abortAs(c, f, audit.DecisionCancelled, audit.OutcomeCancelled)
 		}
 		decision = audit.DecisionApproved
+		// Re-verify the signed config after waiting for human input so a kill
+		// switch or permission change saved during approval takes effect before
+		// anything is sent.
+		if f, denied := a.recheckConfig(c); f != nil {
+			if denied {
+				return a.deny(c)
+			}
+			return a.abortAs(c, f, audit.DecisionCancelled, audit.OutcomeCancelled)
+		}
 	}
 	return a.execute(c, decision)
 }
@@ -543,13 +556,70 @@ func (a *app) dryRunPreflight(c *call) (map[string]any, bool) {
 		}
 	}
 	if len(warnings) > 0 {
-		pf["warnings"] = warnings
+		pf["warnings"] = toAnySlice(warnings)
 	}
 	if len(notes) > 0 {
-		pf["notes"] = notes
+		pf["notes"] = toAnySlice(notes)
 	}
 	return pf, untrusted
 }
+
+func toAnySlice(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
+}
+
+// recheckConfig reloads and verifies the signed config to ensure a kill switch,
+// tamper, signing-key rotation, or policy change saved while waiting (approval,
+// rate-limit sleep, pagination) stops any unsent request. When denied is true,
+// c.decision holds the new policy denial. When still allowed, c.loaded and c.in
+// are updated to the fresh config so downstream guards and sanitization use it.
+func (a *app) recheckConfig(c *call) (*failure, bool) {
+	fresh := a.store.Load()
+	forced, forceReason := forcedReadOnly(fresh, c.creds)
+	if fresh.State == c.loaded.State &&
+		fresh.Config.Revision == c.loaded.Config.Revision &&
+		fresh.Config.Mode == c.loaded.Config.Mode &&
+		fresh.KeyFingerprint == c.loaded.KeyFingerprint &&
+		forced == c.in.ForceReadOnly {
+		return nil, false
+	}
+	in := c.in
+	in.State = fresh.State
+	in.StateProblem = fresh.Problem
+	in.Config = fresh.Config
+	in.ForceReadOnly = forced
+	in.ForceReason = forceReason
+	d := policy.Evaluate(in)
+	if d.Denied() {
+		c.decision = d
+		return fail(string(d.Code), "%s", d.Message), true
+	}
+	if policy.NeedsAttachment(c.inv.tool) &&
+		!slices.Equal(c.loaded.Config.Constraints.AllowedAttachDirs, fresh.Config.Constraints.AllowedAttachDirs) {
+		return fail(codeCancelled, "allowed attachment directories changed while the call was pending; re-run the command"), false
+	}
+	if c.loaded.Config.Network.ProxyURL != fresh.Config.Network.ProxyURL {
+		return fail(codeCancelled, "proxy configuration changed while the call was pending; re-run the command"), false
+	}
+	if c.decision.Verdict == policy.Ask || d.Verdict == policy.Ask {
+		return fail(codeCancelled, "configuration changed while the call was pending (revision %d -> %d); re-run the command",
+			c.loaded.Config.Revision, fresh.Config.Revision), false
+	}
+	c.loaded = fresh
+	c.in = in
+	return nil, false
+}
+
+type recheckDeniedError struct {
+	f      *failure
+	denied bool
+}
+
+func (e *recheckDeniedError) Error() string { return e.f.Error() }
 
 func previewValue(p h1api.Preview) any {
 	raw, err := json.Marshal(p)
@@ -567,10 +637,41 @@ func (a *app) execute(c *call, decision audit.Decision) int {
 	c.entry.Decision = decision
 	hc := c.request()
 	if hc.Upload != nil {
+		var cleanup func()
 		var f *failure
-		if hc.Upload.Content, hc.Upload.Size, f = uploadContent(c.in.Attachment); f != nil {
+		if hc.Upload.Content, hc.Upload.Size, cleanup, f = uploadContent(c.in.Attachment); f != nil {
 			return a.abortAs(c, f, decision, audit.OutcomeError)
 		}
+		defer cleanup()
+	}
+	// Re-verify the signed config before reserving an hourly-cap slot so a kill
+	// switch or policy change caught before attempt 1 does not write a spurious
+	// OutcomeStarted entry or burn the hourly cap.
+	if f, denied := a.recheckConfig(c); f != nil {
+		if denied {
+			return a.deny(c)
+		}
+		return a.abortAs(c, f, audit.DecisionCancelled, audit.OutcomeCancelled)
+	}
+	// C01: Under programs.mode=listed, verify unlisted handle-scoped PublicRead
+	// targets (scopes.list, scopes.exclusions, weaknesses.list) are public_mode
+	// before executing so private-program scopes/weaknesses cannot bypass the
+	// allowlist.
+	if c.loaded.Config.Programs.Mode != config.ProgramsAll {
+		if f := a.checkPublicHandleAccess(c); f != nil {
+			return a.abortAs(c, f, audit.DecisionDeny, audit.OutcomeBlocked)
+		}
+	}
+	// Re-verify the signed config right before every HTTP attempt (initial
+	// request, 429 retry, and subsequent pagination pages).
+	hc.BeforeRequest = func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if f, denied := a.recheckConfig(c); f != nil {
+			return &recheckDeniedError{f: f, denied: denied}
+		}
+		return nil
 	}
 	// Record the start of the call before anything is sent. The audit log
 	// re-checks the hourly cap under its exclusive lock, so parallel
@@ -586,11 +687,37 @@ func (a *app) execute(c *call, decision audit.Decision) int {
 		return a.abortAs(c, fail(codeAuditUnavailable, "the call was not sent because it could not be recorded in the audit log: %v", err),
 			decision, audit.OutcomeError)
 	}
-	res, err := c.client.Execute(a.ctx, hc)
+	var (
+		res h1api.Result
+		err error
+	)
+	// Reuse the already-verified GET response for resource-scoped read tools
+	// (reports.get, intents.get) so the allowlist check and returned payload
+	// always apply to the exact same response (preventing transfer TOCTOU and
+	// avoiding a redundant HTTP round trip).
+	if t.ReadOnly() && t.Scope == tools.ScopeResource && c.target != nil && c.target.fetched != nil {
+		res = *c.target.fetched
+	} else {
+		res, err = c.client.Execute(a.ctx, hc)
+	}
 	if err != nil {
+		var rerr *recheckDeniedError
+		if errors.As(err, &rerr) {
+			if rerr.denied {
+				return a.deny(c)
+			}
+			return a.abortAs(c, rerr.f, audit.DecisionCancelled, audit.OutcomeCancelled)
+		}
 		f := asFailure(err)
 		a.enrichForbiddenHint(c, err, f)
 		return a.abortAs(c, f, decision, audit.OutcomeError)
+	}
+	// C01: When programs.mode != all, protect private (non-public_mode)
+	// programs on programs.get and programs.list against allowlist bypass.
+	if c.loaded.Config.Programs.Mode != config.ProgramsAll {
+		if f := a.enforcePrivateProgramGuard(c, &res); f != nil {
+			return a.abortAs(c, f, audit.DecisionDeny, audit.OutcomeBlocked)
+		}
 	}
 	raw := res.Data
 	redactedAny := false
@@ -613,6 +740,83 @@ func (a *app) execute(c *call, decision audit.Decision) int {
 	c.entry.Outcome, c.entry.ExitCode = audit.OutcomeOK, ExitOK
 	a.record(c.entry, out)
 	return ExitOK
+}
+
+func privateProgramDenial(handle string) *failure {
+	return fail(string(policy.CodeProgramNotAllowed),
+		"program %q is not publicly accessible and is not on the h1ctl program allowlist", handle).
+		withHint("Only the user can change this, in `h1ctl config`. Do not try to work around it.")
+}
+
+// checkPublicHandleAccess ensures that under programs.mode=listed, handle-scoped
+// PublicRead sibling tools (scopes.list, scopes.exclusions, weaknesses.list)
+// targeting an unlisted handle only run if programs.get confirms state ==
+// "public_mode"; any error, missing state, or non-public state fails closed
+// with a generic denial so neither existence nor private state leaks.
+func (a *app) checkPublicHandleAccess(c *call) *failure {
+	switch c.inv.tool.ID {
+	case "scopes.list", "scopes.exclusions", "weaknesses.list":
+	default:
+		return nil
+	}
+	handle := c.inv.program
+	if handle == "" || c.loaded.Config.Allows(handle) {
+		return nil
+	}
+	programsGet, _ := tools.Lookup("programs.get")
+	if c.loaded.Config.Permission(programsGet) != tools.Allow {
+		return privateProgramDenial(handle)
+	}
+	res, err := a.lookup(c.client, h1api.Call{Tool: programsGet, Path: map[string]string{"handle": handle}})
+	if err != nil {
+		return privateProgramDenial(handle)
+	}
+	flat, _ := h1api.Flatten(res.Data).(map[string]any)
+	if flat == nil || rawString(flat["state"]) != "public_mode" {
+		return privateProgramDenial(handle)
+	}
+	return nil
+}
+
+// enforcePrivateProgramGuard ensures that under programs.mode=listed, private
+// or unknown-state programs (anything other than state == "public_mode") cannot
+// leak through PublicRead program endpoints when they are not on the allowlist.
+// It fails closed on missing/empty state or unexpected payloads and avoids
+// revealing remote handle/state values in denial messages.
+func (a *app) enforcePrivateProgramGuard(c *call, res *h1api.Result) *failure {
+	switch c.inv.tool.ID {
+	case "programs.get":
+		if c.loaded.Config.Allows(c.inv.program) {
+			return nil
+		}
+		flat, _ := h1api.Flatten(res.Data).(map[string]any)
+		if flat == nil || rawString(flat["state"]) != "public_mode" {
+			return privateProgramDenial(c.inv.program)
+		}
+	case "programs.list":
+		items, ok := res.Data.([]any)
+		if !ok {
+			return nil
+		}
+		filtered := make([]any, 0, len(items))
+		for _, item := range items {
+			flat, _ := h1api.Flatten(item).(map[string]any)
+			if flat == nil {
+				continue
+			}
+			state := rawString(flat["state"])
+			handle := rawString(flat["handle"])
+			if state != "public_mode" && !c.loaded.Config.Allows(handle) {
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		res.Data = filtered
+		if res.Page != nil && res.Page.Items > 0 {
+			res.Page.Items = len(filtered)
+		}
+	}
+	return nil
 }
 
 // enrichForbiddenHint checks a program's submission_state on write-tool 403
@@ -666,15 +870,14 @@ func (c *call) request() h1api.Call {
 	return hc
 }
 
-// uploadContent returns the file the policy check opened inside its pinned
-// allowed directory, rewound, once it is still a regular file of the size the
-// check saw (and the prompt showed) and within the size limit. The upload
-// never re-opens the file by path, so a directory or link swapped in since
-// the check cannot change what is sent, and a file that grew or shrank since
-// is refused.
-func uploadContent(att *policy.AttachmentFact) (io.ReadSeeker, int64, *failure) {
-	reject := func(format string, args ...any) (io.ReadSeeker, int64, *failure) {
-		return nil, 0, fail(string(policy.CodePathNotAllowed), "attachment rejected: "+format, args...)
+// uploadContent copies the file opened inside its pinned allowed directory
+// into an immutable private snapshot while verifying its size and SHA-256
+// match what the policy check (and approval prompt) saw. Returning the
+// snapshot ensures that subsequent 429 retries or concurrent overwrites of the
+// original inode can never alter the uploaded bytes.
+func uploadContent(att *policy.AttachmentFact) (io.ReadSeeker, int64, func(), *failure) {
+	reject := func(format string, args ...any) (io.ReadSeeker, int64, func(), *failure) {
+		return nil, 0, nil, fail(string(policy.CodePathNotAllowed), "attachment rejected: "+format, args...)
 	}
 	f := att.File()
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -691,20 +894,29 @@ func uploadContent(att *policy.AttachmentFact) (io.ReadSeeker, int64, *failure) 
 	case fi.Size() > maxAttachmentBytes:
 		return reject("%s is larger than %d MiB", att.Path, maxAttachmentBytes>>20)
 	}
-	if att.SHA256 != "" {
-		h := sha256.New()
-		n, err := io.Copy(h, io.LimitReader(f, maxAttachmentBytes+1))
-		if err != nil {
-			return reject("%v", err)
-		}
-		if n != att.Size || hex.EncodeToString(h.Sum(nil)) != att.SHA256 {
-			return reject("%s content changed after it was checked", att.Path)
-		}
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return reject("%v", err)
-		}
+	snap, cleanup, err := newPrivateSnapshot()
+	if err != nil {
+		return reject("creating upload snapshot: %v", err)
 	}
-	return f, fi.Size(), nil
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(snap, h), io.LimitReader(f, maxAttachmentBytes+1))
+	if err != nil {
+		cleanup()
+		return reject("%v", err)
+	}
+	if n != att.Size {
+		cleanup()
+		return reject("%s changed after it was checked (%d bytes, now %d)", att.Path, att.Size, n)
+	}
+	if att.SHA256 != "" && hex.EncodeToString(h.Sum(nil)) != att.SHA256 {
+		cleanup()
+		return reject("%s content changed after it was checked", att.Path)
+	}
+	if _, err := snap.Seek(0, io.SeekStart); err != nil {
+		cleanup()
+		return reject("%v", err)
+	}
+	return snap, n, cleanup, nil
 }
 
 func (a *app) sanitizeOpts(cfg config.Config) sanitize.Options {
@@ -735,9 +947,9 @@ func digestOrEmpty(b []byte) string {
 	return audit.Digest(b)
 }
 
-// detail renders the full input for the prompt's "v" view, bounding individual
-// string fields so one large field (e.g. "impact") cannot starve later keys
-// (e.g. "vulnerability_information") before tty.Approve truncates the block.
+// detail renders the complete sanitized input for the prompt's paginated "v"
+// view so the human can inspect every character of long bodies and fetched
+// intents up to the very end before approving.
 func (c *call) detail() string {
 	inv := c.inv
 	flags := map[string]any{}
@@ -748,7 +960,7 @@ func (c *call) detail() string {
 			flags[a.Name] = a.Value
 		}
 	}
-	fieldOpts := sanitize.Options{Level: sanitize.Strict, MaxFieldLength: 4000}
+	fieldOpts := sanitize.Options{Level: sanitize.Strict}
 	v := map[string]any{"tool": string(inv.tool.ID), "flags": flags}
 	if inv.attrs != nil {
 		v["body"] = sanitize.Value(inv.attrs, fieldOpts)

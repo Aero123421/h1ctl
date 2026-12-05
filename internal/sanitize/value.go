@@ -34,6 +34,15 @@ func Value(v any, opts Options) any {
 		return object(x, opts)
 	case []any:
 		return array(x, opts)
+	case []string:
+		if x == nil {
+			return nil
+		}
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = Value(e, opts)
+		}
+		return out
 	}
 	return v
 }

@@ -40,6 +40,8 @@ type harness struct {
 
 	interactive bool
 	keys        string // what the human types at the approval prompt
+	// maxRetries overrides the test client's MaxRetries when > 0.
+	maxRetries int
 	// onPromptRead runs once, when the approval prompt first waits for a
 	// key: after the policy checked the call and before the human answers.
 	onPromptRead func()
@@ -214,7 +216,11 @@ func (h *harness) environment(args []string, stdout, stderr *bytes.Buffer) Env {
 		},
 		Sleep: func(d time.Duration) { h.slept = append(h.slept, d) },
 		NewClient: func(c config.Credentials, o h1api.Options) (*h1api.Client, error) {
-			o.MaxRetries = -1 // no 429 retries in tests
+			if h.maxRetries > 0 {
+				o.MaxRetries = h.maxRetries
+			} else {
+				o.MaxRetries = -1 // no 429 retries in tests
+			}
 			return h1api.NewForTesting(h.srv.URL, c, o)
 		},
 		RunTUI: func(_ context.Context, o tui.Options) (string, error) {

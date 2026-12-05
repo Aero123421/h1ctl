@@ -43,7 +43,7 @@ func (a *app) runLogin(args []string) int {
 	const event = "auth.login"
 	fs := newFlagSet(event)
 	fromStdin := fs.Bool("stdin", false, "read credentials from stdin")
-	username := fs.String("username", "", "API username (token identifier)")
+	username := fs.String("username", "", "HackerOne username (handle)")
 	if help, f := parseFlags(fs, args); help {
 		a.printCommandHelp(a.env.Stdout, "auth login")
 		return ExitOK
@@ -115,7 +115,7 @@ func readStdinCredentials(r io.Reader, username string) (config.Credentials, *fa
 		if want == 1 {
 			return config.Credentials{}, usage("--stdin expects the API token on the first line")
 		}
-		return config.Credentials{}, usage("--stdin expects the API username on line 1 and the API token on line 2")
+		return config.Credentials{}, usage("--stdin expects your HackerOne username on line 1 and the API token on line 2")
 	}
 	c := config.TrimCredentials(lines[0], lines[1])
 	if err := c.Validate(); err != nil {
@@ -136,7 +136,7 @@ func (a *app) promptCredentials(username string) (config.Credentials, *failure) 
 	_, _ = io.WriteString(term, "Create a Hacker API token at "+tokenPage+"\r\n"+
 		"(organization / Customer API tokens do not work with the Hacker API).\r\n\r\n")
 	if username == "" {
-		if username, err = tty.ReadLine(term, "API username (token identifier): ", 0); err != nil {
+		if username, err = tty.ReadLine(term, "HackerOne username: ", 0); err != nil {
 			return config.Credentials{}, fail(codeCancelled, "login cancelled")
 		}
 	}

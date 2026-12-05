@@ -75,7 +75,7 @@ Verify HackerOne Hacker API credentials and store them in the OS keychain.
 
 Flags:
   --stdin            read credentials from stdin (username on line 1, token on line 2; or token only with --username)
-  --username <name>  API username (token identifier)
+  --username <name>  HackerOne username (handle)
 `,
 	"auth logout": `Usage: h1ctl auth logout
 

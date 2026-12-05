@@ -3,6 +3,7 @@ package tty
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -433,5 +434,61 @@ func TestLongValuesCannotForgeRowsBySoftWrapping(t *testing.T) {
 		if labels["program"] != 1 || labels["severity"] != 1 {
 			t.Errorf("rows starting with a label: %v, want exactly the real program and severity:\n%s", labels, out)
 		}
+	}
+}
+
+// R11: on narrow terminals (20, 30, 40, 80 cols in EN & JA), Approve must never
+// emit any line wider than the terminal width.
+func TestReviewApprovalNarrowWidth(t *testing.T) {
+	tool, _ := tools.Lookup("reports.create")
+	for _, lang := range []string{"en", "ja"} {
+		for _, cols := range []int{20, 30, 40, 80} {
+			f := newFake("", "", "v", "\r")
+			term := sizedTerm{fakeTerm: f, cols: cols}
+			_, err := Approve(term, Prompt{
+				Tool:     tool,
+				Account:  "alice_researcher",
+				Program:  "example-program-handle",
+				Title:    "Stored XSS in administrative dashboard settings panel",
+				Severity: "critical",
+				Summary:  "--program example-program-handle --file ./report.json",
+				Detail:   `{"title":"Stored XSS","body":"` + strings.Repeat("word ", 60) + `"}`,
+				Lang:     lang,
+			}, func(time.Duration) {})
+			if err != nil {
+				t.Fatalf("lang=%s cols=%d: Approve error: %v", lang, cols, err)
+			}
+			for _, rawLine := range strings.Split(f.out.String(), "\r\n") {
+				if w := cellWidth(rawLine); w > cols {
+					t.Errorf("lang=%s cols=%d: line width %d > %d: %q", lang, cols, w, cols, rawLine)
+				}
+			}
+		}
+	}
+}
+
+// R06: pressing v repeatedly pages through long detail output to the very end.
+func TestDetailPagingReachesTail(t *testing.T) {
+	tool, _ := tools.Lookup("reports.create")
+	var b strings.Builder
+	for i := range 90 {
+		fmt.Fprintf(&b, "line %02d of report body\n", i)
+	}
+	b.WriteString("FINAL_TAIL_MARKER\n")
+	f := newFake("", "", "v", "v", "v", "y")
+	term := sizedTerm{fakeTerm: f, cols: 80}
+	ok, err := Approve(term, Prompt{
+		Tool:    tool,
+		Program: "acme",
+		Title:   "Long PoC",
+		Summary: "--file body.json",
+		Detail:  b.String(),
+	}, func(time.Duration) {})
+	if err != nil || !ok {
+		t.Fatalf("Approve = %v, %v", ok, err)
+	}
+	out := f.out.String()
+	if !strings.Contains(out, "page 1/3") || !strings.Contains(out, "FINAL_TAIL_MARKER") {
+		t.Errorf("paginated detail did not reach tail:\n%s", out)
 	}
 }

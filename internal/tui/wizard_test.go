@@ -16,7 +16,7 @@ func TestWizardHappyPath(t *testing.T) {
 	b := newFakeBackend(t)
 	firstRun(b)
 	h := newHarness(t, b, noColorEnv(), 80, 24)
-	h.contains("[1 Login]", "Username (API token identifier)")
+	h.contains("[1 Login]", "HackerOne username")
 	h.typeText("alice_h1")
 	h.press("tab")
 	h.send(pasteMsg("tok-0123456789abcdef9f3a\n"))

@@ -254,8 +254,18 @@ func (c *Client) send(ctx context.Context, p *plan, query url.Values, requests *
 	rateRetries, transientRetries := 0, 0
 	var lastWait time.Duration
 	for {
+		if p.beforeRequest != nil {
+			if err := p.beforeRequest(ctx); err != nil {
+				return document{}, err
+			}
+		}
 		if err := c.acquire(ctx, classes); err != nil {
 			return document{}, err
+		}
+		if p.beforeRequest != nil {
+			if err := p.beforeRequest(ctx); err != nil {
+				return document{}, err
+			}
 		}
 		*requests++
 		resp, err := c.attempt(ctx, p, query)

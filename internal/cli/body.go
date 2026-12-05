@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +15,8 @@ import (
 
 // maxBodyBytes bounds request bodies read from --file or stdin.
 const maxBodyBytes = 2 << 20
+
+var errNotRegularBody = errors.New("not a regular file")
 
 // readBody loads the --file document, validates its attributes against the
 // registry and builds the JSON:API request document. The document may be the
@@ -72,24 +73,14 @@ func readLimited(file string, stdin io.Reader, cwd string) ([]byte, error) {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(cwd, path)
 		}
-		fi, err := os.Lstat(path)
+		f, err := openRegularFile(path)
 		if err != nil {
-			return nil, usage("--file: %v", err)
-		}
-		if fi.Mode()&os.ModeNamedPipe != 0 || fi.Mode()&os.ModeSocket != 0 || fi.Mode()&os.ModeDevice != 0 {
-			return nil, usage("--file: %s is not a regular file", file)
-		}
-		f, err := os.Open(path)
-		if err != nil {
+			if errors.Is(err, errNotRegularBody) {
+				return nil, usage("--file: %s is not a regular file", file)
+			}
 			return nil, usage("--file: %v", err)
 		}
 		defer f.Close()
-		if fi, err = f.Stat(); err != nil {
-			return nil, usage("--file: %v", err)
-		}
-		if !fi.Mode().IsRegular() {
-			return nil, usage("--file: %s is not a regular file", file)
-		}
 		r = f
 	}
 	data, err := io.ReadAll(io.LimitReader(r, maxBodyBytes+1))

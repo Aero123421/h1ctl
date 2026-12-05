@@ -23,8 +23,14 @@ func (t Tool) ParamsSchema(lang string) map[string]any {
 		"properties":           props,
 	}
 	if t.Paginated {
-		s["dependentRequired"] = map[string]any{
-			OptionMaxItems.Name: []string{OptionAll.Name},
+		s["if"] = map[string]any{
+			"required": []string{OptionMaxItems.Name},
+		}
+		s["then"] = map[string]any{
+			"required": []string{OptionAll.Name},
+			"properties": map[string]any{
+				OptionAll.Name: map[string]any{"const": true},
+			},
 		}
 		s["not"] = map[string]any{
 			"required": []string{OptionAll.Name, OptionPage.Name},
@@ -77,13 +83,15 @@ func paramSchema(t Tool, p Param, lang string) map[string]any {
 }
 
 // BodySchema returns a JSON Schema for the JSON document a write tool reads
-// from --file, or nil when the tool takes no JSON body. A complete JSON:API
-// document of the form {"data":{"type":...,"attributes":{...}}} is accepted
-// as well.
+// from --file, or nil when the tool takes no JSON body. It accepts both the
+// flat attributes object and the full JSON:API envelope
+// {"data":{"type":...,"attributes":{...}}}. When the tool accepts --program to
+// fill team_handle, team_handle is optional in the file schema.
 func (t Tool) BodySchema(lang string) map[string]any {
 	if t.Body == nil {
 		return nil
 	}
+	_, hasProgramFlag := t.Param("program")
 	props := map[string]any{}
 	required := []string{}
 	for _, f := range t.Body.Fields {
@@ -106,20 +114,48 @@ func (t Tool) BodySchema(lang string) map[string]any {
 			fs["enum"] = f.Enum
 		}
 		props[f.Name] = fs
-		if f.Required {
+		if f.Required && !(f.Name == "team_handle" && hasProgramFlag) {
 			required = append(required, f.Name)
 		}
 	}
-	desc := Text{
-		EN: "Attributes of the " + strconv.Quote(t.Body.Type) + " resource (omitting \"type\"). A full JSON:API document {\"data\":{\"type\":" + strconv.Quote(t.Body.Type) + ",\"attributes\":{...}}} is also accepted. When --program is given, team_handle may be omitted.",
-		JA: strconv.Quote(t.Body.Type) + " リソースの属性 (\"type\" は不要)。JSON:API 形式の {\"data\":{\"type\":" + strconv.Quote(t.Body.Type) + ",\"attributes\":{...}}} も受け付けます。--program を指定した場合は team_handle を省略できます。",
-	}
-	return map[string]any{
-		"$schema":              schemaDialect,
+	attrsObj := map[string]any{
 		"type":                 "object",
-		"description":          desc.In(lang),
 		"additionalProperties": false,
 		"required":             required,
 		"properties":           props,
+	}
+	dataProps := map[string]any{
+		"type":       map[string]any{"const": t.Body.Type},
+		"attributes": attrsObj,
+	}
+	if t.Method == "PATCH" {
+		dataProps["id"] = map[string]any{
+			"oneOf": []any{
+				map[string]any{"type": "string", "pattern": IDPattern.String()},
+				map[string]any{"type": "integer", "minimum": 1},
+			},
+		}
+	}
+	envelopeObj := map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"required":             []string{"data"},
+		"properties": map[string]any{
+			"data": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"required":             []string{"attributes"},
+				"properties":           dataProps,
+			},
+		},
+	}
+	desc := Text{
+		EN: "Attributes of the " + strconv.Quote(t.Body.Type) + " resource (omitting \"type\"), or a full JSON:API document {\"data\":{\"type\":" + strconv.Quote(t.Body.Type) + ",\"attributes\":{...}}}. When --program is given, team_handle may be omitted.",
+		JA: strconv.Quote(t.Body.Type) + " リソースの属性 (\"type\" は不要)、または JSON:API 形式の {\"data\":{\"type\":" + strconv.Quote(t.Body.Type) + ",\"attributes\":{...}}}。--program を指定した場合は team_handle を省略できます。",
+	}
+	return map[string]any{
+		"$schema":     schemaDialect,
+		"description": desc.In(lang),
+		"oneOf":       []any{attrsObj, envelopeObj},
 	}
 }

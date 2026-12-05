@@ -358,3 +358,36 @@ func TestError413And415AndSourceParameter(t *testing.T) {
 		}
 	}
 }
+
+// R05: equal-valued ID-less payout items across pages with an advancing
+// links.next must all be kept (not truncated by page-hash dedup).
+func TestReviewRepeatedPayoutValuesWithAdvancingNextLinkAreNotLost(t *testing.T) {
+	var hits int
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		base := "http://" + r.Host + "/v1/hackers/payments/payouts"
+		switch r.URL.Query().Get("page[number]") {
+		case "1", "":
+			writeJSON(w, 200, `{"data":[{"amount":"100.00","status":"sent"}],"links":{"next":"`+base+`?page[number]=2&page[size]=1"}}`)
+		case "2":
+			writeJSON(w, 200, `{"data":[{"amount":"100.00","status":"sent"}],"links":{"next":"`+base+`?page[number]=3&page[size]=1"}}`)
+		case "3":
+			writeJSON(w, 200, `{"data":[{"amount":"200.00","status":"sent"}],"links":{"next":null}}`)
+		default:
+			t.Errorf("unexpected page query: %s", r.URL.RawQuery)
+			writeJSON(w, 200, `{"data":[],"links":{}}`)
+		}
+	}), Options{})
+
+	res, err := c.Execute(context.Background(), Call{
+		Tool: lookup(t, "payments.payouts"),
+		Page: Paging{Size: 1, All: true, MaxItems: 10},
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	items := res.Data.([]any)
+	if len(items) != 3 || hits != 3 {
+		t.Fatalf("got %d items in %d hits, want 3 items in 3 hits: %v", len(items), hits, items)
+	}
+}

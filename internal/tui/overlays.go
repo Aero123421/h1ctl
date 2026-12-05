@@ -12,12 +12,20 @@ import (
 )
 
 // scrolled windows lines at off for h lines and appends a range indicator
-// when they do not all fit. It returns the clamped offset.
+// when they do not all fit and h >= 2. It always returns at most h lines so
+// footer guidance below the list is never pushed off small dialogs.
 func scrolled(th theme, lang config.Language, lines []string, off, h int) ([]string, int) {
+	if h <= 0 {
+		return nil, 0
+	}
 	if len(lines) <= h {
 		return lines, 0
 	}
-	h = max(1, h-1)
+	if h == 1 {
+		off = max(0, min(off, len(lines)-1))
+		return append([]string{}, window(lines, off, 1)...), off
+	}
+	h--
 	off = max(0, min(off, len(lines)-h))
 	out := append([]string{}, window(lines, off, h)...)
 	return append(out, th.muted.Render(trf(lang, mRangeFmt, off+1, off+len(out), len(lines)))), off
@@ -25,10 +33,13 @@ func scrolled(th theme, lang config.Language, lines []string, off, h int) ([]str
 
 // scrollMax is the largest offset scrolled can show for n lines in h.
 func scrollMax(n, h int) int {
-	if n <= h {
+	if h <= 0 || n <= h {
 		return 0
 	}
-	return n - max(1, h-1)
+	if h == 1 {
+		return n - 1
+	}
+	return n - (h - 1)
 }
 
 // helpOverlay is the full keybinding table from keys.go.
@@ -221,13 +232,19 @@ func (o *reviewOverlay) layout(m Model, th theme, w, h int) ([]string, int) {
 		scope := submissionScopeLabel(lang, m.st.draft.Programs)
 		foot = append(foot, note(toneDanger, trf(lang, mReviewSubmissionAllowFmt, scope), 2)...)
 	}
+	errMax := max(1, h-2)
+	if h <= 3 {
+		errMax = max(1, h)
+	} else if errMax < 3 {
+		errMax = 3
+	}
 	switch {
 	case o.saving:
 		foot = []string{th.accent.Render(th.spinnerFrame(m.frame)) + " " + th.secondary.Render(tr(lang, mSaving))}
 	case o.err != nil && errors.Is(o.err, config.ErrConflict):
-		foot = note(toneDanger, tr(lang, mSaveConflict), 3)
+		foot = note(toneDanger, tr(lang, mSaveConflict), errMax)
 	case o.err != nil:
-		foot = note(toneDanger, trf(lang, mSaveFailedFmt, disp(o.err.Error())), 3)
+		foot = note(toneDanger, trf(lang, mSaveFailedFmt, disp(o.err.Error())), errMax)
 	case o.rejected:
 		foot = append(foot, note(toneWarn, tr(lang, mReviewEnterRejected), 2)...)
 	case o.resign:
@@ -239,7 +256,11 @@ func (o *reviewOverlay) layout(m Model, th theme, w, h int) ([]string, int) {
 	default:
 		foot = append(foot, note(toneOK, tr(lang, mReviewStricterNote), 2)...)
 	}
-	return append([]string{""}, foot...), max(1, h-len(foot)-1)
+	listH := h - len(foot) - 1
+	if listH <= 0 {
+		return foot, 0
+	}
+	return append([]string{""}, foot...), listH
 }
 
 // wrapStyled wraps s to at most n lines of w cells, each rendered in style.

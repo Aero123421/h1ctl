@@ -47,10 +47,18 @@ func (k ErrorKind) String() string {
 }
 
 // Hints are h1ctl's own guidance, so they are trusted plain ASCII.
-const hintAuth = "HackerOne rejected the credentials. The username must be the API token identifier, " +
-	"not your email address or account name. Create a Hacker API token at " +
+const hintAuth = "HackerOne rejected the credentials. The username must be your HackerOne username (handle), " +
+	"not your email address. Create a personal Hacker API token at " +
 	"https://hackerone.com/settings/api_token/edit. Tokens created for an organization (Customer API) " +
 	"do not work with the Hacker API. Then run `h1ctl auth login` again."
+
+const hintWriteUncertain = "The write request was sent, so HackerOne may have already processed it. " +
+	"Do not blindly retry; check existing state first (for example, list intents or reports if permitted) " +
+	"to avoid creating duplicates."
+
+const hintWriteNetwork = "Could not complete the write request to api.hackerone.com (check your network connection " +
+	"and the proxy set in h1ctl config; HTTP_PROXY and HTTPS_PROXY are ignored). If the request reached HackerOne, " +
+	"it may have already succeeded; check existing state first before retrying."
 
 var kindHints = map[ErrorKind]string{
 	KindNetwork: "Could not reach api.hackerone.com. Check your network connection and the proxy set in " +
@@ -141,6 +149,10 @@ func newAPIError(kind ErrorKind, p *plan, status int, err error) *APIError {
 		hint = "Access was forbidden (HTTP 403). The program may not be accepting submissions " +
 			"(check `h1ctl programs get --program <handle>`), may be invite-only, or may require " +
 			"custom fields/web submission."
+	case !p.tool.ReadOnly() && kind == KindNetwork:
+		hint = hintWriteNetwork
+	case !p.tool.ReadOnly() && (kind == KindServer || kind == KindProtocol):
+		hint = hintWriteUncertain
 	}
 	return &APIError{
 		Kind:   kind,

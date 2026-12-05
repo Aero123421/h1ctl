@@ -2,6 +2,7 @@ package h1api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,10 @@ type Call struct {
 	// both.
 	Upload *Upload
 	Page   Paging
+	// BeforeRequest, when non-nil, is called right before each HTTP attempt
+	// (including 429 retries and subsequent pages). Returning a non-nil error
+	// aborts the call before sending the request.
+	BeforeRequest func(context.Context) error
 }
 
 // Upload is a file sent as multipart/form-data.
@@ -64,12 +69,13 @@ type Preview struct {
 // plan is a Call resolved against the registry: everything needed to build
 // the HTTP request except pagination, which varies per page.
 type plan struct {
-	tool      tools.Tool
-	path      string     // escaped request path
-	query     url.Values // tool query parameters
-	body      []byte     // JSON document, nil when the tool sends none
-	upload    *Upload
-	fileField string // multipart form field for uploads
+	tool          tools.Tool
+	path          string     // escaped request path
+	query         url.Values // tool query parameters
+	body          []byte     // JSON document, nil when the tool sends none
+	upload        *Upload
+	fileField     string // multipart form field for uploads
+	beforeRequest func(context.Context) error
 }
 
 var placeholder = regexp.MustCompile(`\{([a-z_]+)\}`)
@@ -80,7 +86,7 @@ var placeholder = regexp.MustCompile(`\{([a-z_]+)\}`)
 // can decide a dry run before --file is read.
 func newPlan(call Call, preview bool) (*plan, error) {
 	t := call.Tool
-	p := &plan{tool: t, query: url.Values{}}
+	p := &plan{tool: t, query: url.Values{}, beforeRequest: call.BeforeRequest}
 
 	var pathErr error
 	p.path = placeholder.ReplaceAllStringFunc(t.Path, func(m string) string {

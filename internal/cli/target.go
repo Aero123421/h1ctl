@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Aero123421/h1ctl/internal/audit"
+	"github.com/Aero123421/h1ctl/internal/config"
 	"github.com/Aero123421/h1ctl/internal/h1api"
 	"github.com/Aero123421/h1ctl/internal/policy"
 	"github.com/Aero123421/h1ctl/internal/tools"
@@ -29,6 +31,9 @@ type target struct {
 	verified       bool   // lookup returned 200 OK with a matching resource
 	hasFailingJobs bool
 	failedJobs     []string
+	// fetched holds the exact h1api.Result returned by the resource lookup so
+	// read-only GET tools output the verified response instead of re-fetching.
+	fetched *h1api.Result
 	// detail carries sanitized-at-render fetched fields (title, state,
 	// metadata, description) for the approval prompt's "v" view on intents.submit.
 	detail map[string]any
@@ -87,6 +92,7 @@ func (a *app) resolveTarget(cl *h1api.Client, inv *invocation) (target, error) {
 		return target{problem: fmt.Sprintf("HackerOne returned an empty or mismatched response for %s", what)}, nil
 	}
 	hasFailing, failedJobs := intentJobFailures(flat)
+	fetched := res
 	tg := target{
 		program:        handleOf(flat),
 		title:          rawString(flat["title"]),
@@ -95,6 +101,7 @@ func (a *app) resolveTarget(cl *h1api.Client, inv *invocation) (target, error) {
 		verified:       rawString(flat["title"]) != "" || rawString(flat["state"]) != "",
 		hasFailingJobs: hasFailing,
 		failedJobs:     failedJobs,
+		fetched:        &fetched,
 		detail:         intentDetail(flat),
 	}
 	if tg.program != "" {
@@ -160,6 +167,25 @@ func (a *app) lookup(cl *h1api.Client, call h1api.Call) (h1api.Result, error) {
 				lookupBudget).withHint(rateLimitHint)
 		}
 		return h1api.Result{}, fail(codeAuditUnavailable, "the lookup was not sent because it could not be recorded in the audit log: %v", err)
+	}
+	if call.BeforeRequest == nil {
+		call.BeforeRequest = func(ctx context.Context) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			fresh := a.store.Load()
+			if fresh.State.FailsClosed() {
+				code := policy.CodeConfigTampered
+				if fresh.State == config.StateUnverifiable {
+					code = policy.CodeConfigUnverifiable
+				}
+				return fail(string(code), "config %s during lookup: %s", fresh.State, fresh.Problem)
+			}
+			if fresh.Config.Mode != config.ModeNormal && fresh.Config.Mode != config.ModeReadOnly {
+				return fail(string(policy.CodeKillSwitch), "h1ctl is stopped (kill switch)")
+			}
+			return nil
+		}
 	}
 	res, err := cl.Execute(a.ctx, call)
 	entry.Outcome = audit.OutcomeOK

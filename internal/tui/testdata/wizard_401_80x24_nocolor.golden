@@ -4,7 +4,7 @@
  Welcome. h1ctl lets AI agents use the HackerOne Hacker API only within the
  permissions you set.
  
- Username (API token identifier)
+ HackerOne username
    alice_h1                                                                    
  
  API token
@@ -14,7 +14,7 @@
    Skip login for now (set proxy or log in later)
  
  ▎ HackerOne rejected these credentials (401).                                 
- ▎ - The username is the API token identifier, not your email address.         
+ ▎ - The username is your HackerOne username (handle), not your email address. 
  ▎ - Create a Hacker API token at hackerone.com/settings/api_token/edit        
  ▎ - Organization (Customer API) tokens do not work with the Hacker API.       
 

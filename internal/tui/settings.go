@@ -472,11 +472,14 @@ func (m *Model) testConnection() tea.Cmd {
 		return nil
 	}
 	m.settings.testing = true
-	b := m.backend
-	return m.netCmd(func(ctx context.Context) tea.Msg { return connMsg{b.TestConnection(ctx)} })
+	b, gen := m.backend, m.acctGen
+	return m.netCmd(func(ctx context.Context) tea.Msg { return connMsg{gen: gen, err: b.TestConnection(ctx)} })
 }
 
 func (m *Model) connDone(msg connMsg) tea.Cmd {
+	if msg.gen != m.acctGen {
+		return nil
+	}
 	m.settings.testing, m.settings.connErr, m.settings.connAt = false, msg.err, m.now()
 	if msg.err != nil {
 		return m.notify(toastError, m.connError(msg.err))

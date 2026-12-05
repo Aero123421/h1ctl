@@ -34,6 +34,7 @@ const (
 type (
 	loadedMsg  struct{ loaded config.Loaded }
 	accountMsg struct {
+		gen  int
 		acct Account
 		err  error
 	}
@@ -48,6 +49,7 @@ type (
 		err error
 	}
 	programsMsg struct {
+		gen  int
 		list []Program
 		err  error
 	}
@@ -56,8 +58,11 @@ type (
 		err  error
 	}
 	logoutMsg struct{ err error }
-	connMsg   struct{ err error }
-	saveMsg   struct {
+	connMsg   struct {
+		gen int
+		err error
+	}
+	saveMsg struct {
 		cfg     config.Config
 		err     error
 		recover bool
@@ -143,6 +148,7 @@ type Model struct {
 	saved      *config.Config
 
 	acct     accountState
+	acctGen  int
 	programs programsState
 
 	wizard   *wizard
@@ -214,10 +220,10 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) accountCmd() tea.Cmd {
-	b := m.backend
+	b, gen := m.backend, m.acctGen
 	return func() tea.Msg {
 		a, err := b.Account()
-		return accountMsg{a, err}
+		return accountMsg{gen: gen, acct: a, err: err}
 	}
 }
 
@@ -294,7 +300,9 @@ func (m *Model) handleResult(msg tea.Msg) tea.Cmd {
 	case loadedMsg:
 		m.applyLoaded(msg.loaded)
 	case accountMsg:
-		m.acct = accountState{acct: msg.acct, err: msg.err}
+		if msg.gen == m.acctGen {
+			m.acct = accountState{acct: msg.acct, err: msg.err}
+		}
 	case auditMsg:
 		if msg.req == m.log.req {
 			m.log.loading, m.log.entries, m.log.err = false, msg.entries, msg.err
@@ -304,7 +312,9 @@ func (m *Model) handleResult(msg tea.Msg) tea.Cmd {
 			m.log.verifying, m.log.verify, m.log.verifyErr = false, msg.res, msg.err
 		}
 	case programsMsg:
-		m.programs = programsState{fetched: msg.err == nil, list: msg.list, err: msg.err}
+		if msg.gen == m.acctGen {
+			m.programs = programsState{fetched: msg.err == nil, list: msg.list, err: msg.err}
+		}
 	case loginMsg:
 		return m.loginDone(msg)
 	case logoutMsg:

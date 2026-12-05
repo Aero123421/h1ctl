@@ -292,10 +292,10 @@ func (m *Model) openAllowlist() tea.Cmd {
 		return nil
 	}
 	m.programs.loading, m.programs.err = true, nil
-	b := m.backend
+	b, gen := m.backend, m.acctGen
 	return m.netCmd(func(ctx context.Context) tea.Msg {
 		list, err := b.Programs(ctx)
-		return programsMsg{list, err}
+		return programsMsg{gen: gen, list: list, err: err}
 	})
 }
 

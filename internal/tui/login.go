@@ -194,8 +194,10 @@ func (m Model) loginCmd(creds config.Credentials) tea.Cmd {
 
 func (m *Model) loginDone(msg loginMsg) tea.Cmd {
 	if msg.err == nil {
+		m.acctGen++
 		m.acct = accountState{acct: msg.acct}
 		m.programs = programsState{}
+		m.settings.testing = false
 		m.settings.connAt, m.settings.connErr = time.Time{}, nil
 	}
 	if m.wizard != nil {
@@ -219,8 +221,10 @@ func (m *Model) logoutDone(msg logoutMsg) tea.Cmd {
 	if msg.err != nil {
 		return nil
 	}
+	m.acctGen++
 	m.programs = programsState{}
+	m.settings.testing = false
 	m.settings.connAt, m.settings.connErr = time.Time{}, nil
-	m.acct.loading = true
+	m.acct = accountState{loading: true}
 	return tea.Batch(m.notify(toastInfo, tr(m.lang(), mLoggedOut)), m.accountCmd())
 }

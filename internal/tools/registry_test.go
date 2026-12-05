@@ -251,9 +251,14 @@ func TestParamsSchemaDescribesFlags(t *testing.T) {
 		}
 	}
 	create := mustTool(t, "reports.create").BodySchema("en")
-	req, _ := create["required"].([]string)
-	if strings.Join(req, ",") != "team_handle,title,vulnerability_information,impact" {
-		t.Errorf("reports.create required body fields = %v", req)
+	variants, _ := create["oneOf"].([]any)
+	if len(variants) != 2 {
+		t.Fatalf("reports.create BodySchema oneOf = %v, want 2 variants (flat + JSON:API envelope)", create["oneOf"])
+	}
+	flat, _ := variants[0].(map[string]any)
+	req, _ := flat["required"].([]string)
+	if strings.Join(req, ",") != "title,vulnerability_information,impact" {
+		t.Errorf("reports.create required flat body fields = %v (team_handle optional when --program is given)", req)
 	}
 }
 

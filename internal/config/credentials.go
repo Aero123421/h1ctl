@@ -14,7 +14,7 @@ const (
 	EnvToken    = "H1_API_TOKEN"
 )
 
-// Credentials are a HackerOne Hacker API token identifier and token.
+// Credentials are a HackerOne username (handle) and personal Hacker API token.
 type Credentials struct {
 	Username string `json:"username"`
 	Token    string `json:"token"`
@@ -34,14 +34,14 @@ const (
 // Authorization header.
 func (c Credentials) Validate() error {
 	if c.Username == "" {
-		return errors.New("API username (token identifier) is empty")
+		return errors.New("HackerOne username is empty")
 	}
 	if c.Token == "" {
 		return errors.New("API token is empty")
 	}
 	for _, r := range c.Username {
 		if r <= ' ' || r == ':' || r > '~' {
-			return errors.New("API username contains whitespace, ':' or non-ASCII characters")
+			return errors.New("HackerOne username contains whitespace, ':' or non-ASCII characters")
 		}
 	}
 	for _, r := range c.Token {

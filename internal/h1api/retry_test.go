@@ -302,7 +302,7 @@ func TestErrorClassificationAndDetails(t *testing.T) {
 
 func TestHints(t *testing.T) {
 	for code, want := range map[int][]string{
-		401: {"API token identifier", "Customer API", "https://hackerone.com/settings/api_token/edit", "h1ctl auth login"},
+		401: {"HackerOne username", "Customer API", "https://hackerone.com/settings/api_token/edit", "h1ctl auth login"},
 		403: {"access to this program"},
 		404: {"program handle or ID"},
 		422: {"rejected the request content"},

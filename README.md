@@ -4,6 +4,8 @@ A command-line tool and terminal UI for the HackerOne Hacker API, built so AI co
 
 > [!IMPORTANT]
 > h1ctl is an unofficial community project. It is not affiliated with, endorsed by, or supported by HackerOne.
+>
+> **Trust boundary:** h1ctl is a policy-enforcing CLI, not an OS sandbox. It cannot stop arbitrary code running as the same OS user from reading your keychain, driving a PTY, or calling `api.hackerone.com` directly. See [Threat model](#threat-model).
 
 [![CI](https://github.com/Aero123421/h1ctl/actions/workflows/ci.yml/badge.svg)](https://github.com/Aero123421/h1ctl/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Aero123421/h1ctl)](https://github.com/Aero123421/h1ctl/releases)
@@ -87,7 +89,7 @@ Verify every download before you run it. The cosign signature proves that the re
 1. Download the archive, the checksum file, and the signature bundle:
 
    ```sh
-   VERSION=0.1.2   # the release to install, without the leading v
+   VERSION=0.1.3   # the release to install, without the leading v
    BASE="https://github.com/Aero123421/h1ctl/releases/download/v${VERSION}"
    curl -fsSLO "${BASE}/h1ctl_${VERSION}_linux_amd64.tar.gz"
    curl -fsSLO "${BASE}/checksums.txt"
@@ -130,7 +132,7 @@ Verify every download before you run it. The cosign signature proves that the re
 
 ## Quickstart
 
-1. Create a Hacker API token at <https://hackerone.com/settings/api_token/edit>. You get an API token identifier, which is your API username, and the token itself.
+1. Create a personal Hacker API token at <https://hackerone.com/settings/api_token/edit>. Use your **HackerOne username** (handle, not your email address) together with the generated token.
 
    > [!NOTE]
    > h1ctl needs a **Hacker** API token from your own profile settings. A Customer API token from an organization's settings returns HTTP 401.
@@ -425,9 +427,9 @@ h1ctl evaluates every tool call in this order and stops at the first denial:
 2. **Kill switch.** If the mode is `stopped`, h1ctl denies every tool.
 3. **Read-only mode.** If the mode is `read-only`, h1ctl denies every tool that is not a read. Credentials from `H1_USERNAME` and `H1_API_TOKEN` always force read-only mode. So does an unreachable keychain when no config file exists.
 4. **Per-tool policy.** h1ctl looks up `allow`, `ask`, or `deny` for the tool. A missing entry means `deny`.
-5. **Program allowlist.** When `programs.mode` is `listed`, a private-read, draft, destructive, or submission tool that targets one program must target a listed program. Handles compare case-insensitively. For a tool that addresses a report or a report intent, h1ctl looks up that object's program first. If HackerOne names the program only by its numeric ID, h1ctl finds the handle with that ID in your program list, reading it a page of 100 at a time and stopping at the page that has the program, so allowlists of any length work. It reads at most the first 1000 programs; if the ID is not among them, the error says so. Messages never show the ID or handle of a looked-up program that is not on the allowlist. Tools that list across programs, such as `reports.list`, are not limited by the allowlist.
-6. **Argument constraints.** For `intents.attach`, the file must be inside one of `constraints.allowed_attach_dirs`, which defaults to `./evidence` relative to the working directory. h1ctl opens each allowed directory and holds it open, one path component at a time. No component may be a symlink, a Windows junction, or another reparse point, and a component swapped in during the walk is detected. A relative entry is walked from the working directory and must stay inside it. An absolute entry is walked from the volume root along its symlink-free path, and the configured directory itself must not be a link. Every directory on the way must be readable by you: below a directory you can only traverse (mode `0711`, for example), an allowed directory cannot be held open, and uploads from it are refused. The file path, made absolute and cleaned, must lie inside one of these directories, as configured or as its symlink-free path. h1ctl then opens the file through the directory it holds, so a symlink inside the directory cannot lead out of it. A path outside every allowed directory is never opened, examined, or resolved, so `..` and links outside the directories lead nowhere. The upload sends the very file opened during the check, so replacing the file, a directory, or one of its parents afterwards changes nothing, and h1ctl refuses the upload if the file's size changed since the check, which is the size the prompt showed.
-7. **Hourly cap.** The tool's executed calls in the last hour must be under its [hourly cap](#hourly-caps). h1ctl checks this before it looks anything up, so a tool at its cap sends no request at all.
+5. **Program allowlist.** When `programs.mode` is `listed`, a private-read, draft, destructive, or submission tool that targets one program must target a listed program. Handles compare case-insensitively. For a tool that addresses a report or a report intent, h1ctl looks up that object's program first (and reuses that verified response for `reports.get`/`intents.get` rather than re-fetching). If HackerOne names the program only by its numeric ID, h1ctl finds the handle with that ID in your program list, reading it a page of 100 at a time and stopping at the page that has the program, so allowlists of any length work. It reads at most the first 1000 programs; if the ID is not among them, the error says so. Messages never show the ID or handle of a looked-up program that is not on the allowlist. Under `listed` mode, private (non-`public_mode`) programs not on the allowlist are also blocked on `programs.get` and omitted from `programs.list`. Tools that list across programs, such as `reports.list`, are not limited by the allowlist.
+6. **Argument constraints.** For `intents.attach`, the file must be inside one of `constraints.allowed_attach_dirs`, which defaults to `./evidence` relative to the working directory. h1ctl opens each allowed directory and holds it open, one path component at a time. No component may be a symlink, a Windows junction, or another reparse point, and a component swapped in during the walk is detected. A relative entry is walked from the working directory and must stay inside it. An absolute entry is walked from the volume root along its symlink-free path, and the configured directory itself must not be a link. Every directory on the way must be readable by you: below a directory you can only traverse (mode `0711`, for example), an allowed directory cannot be held open, and uploads from it are refused. The file path, made absolute and cleaned, must lie inside one of these directories, as configured or as its symlink-free path. h1ctl then opens the file through the directory it holds, so a symlink inside the directory cannot lead out of it. A path outside every allowed directory is never opened, examined, or resolved, so `..` and links outside the directories lead nowhere. Before uploading, h1ctl verifies the file's size and SHA-256 against what was checked and copies the verified bytes into a private immutable snapshot, so concurrent overwrites during upload or 429 retries cannot change what is sent.
+7. **Hourly cap & pre-send re-verification.** The tool's executed calls in the last hour must be under its [hourly cap](#hourly-caps). h1ctl checks this before it looks anything up, so a tool at its cap sends no request at all. After waiting for human approval and right before every HTTP attempt (including 429 retries and subsequent pages), h1ctl re-verifies the signed configuration so a kill switch or permission change saved while waiting stops any unsent request (requests already in flight cannot be recalled).
 
 If the result is `ask`, h1ctl prompts at an interactive terminal or returns `approval_required`.
 
@@ -452,7 +454,7 @@ h1ctl stores credentials with [go-keyring](https://github.com/zalando/go-keyring
 
 | Account | Contents |
 |---|---|
-| `api-credentials` | Your API username and token |
+| `api-credentials` | Your HackerOne username and API token |
 | `config-signing-key` | The 32-byte HMAC key, the latest config revision, the highest revision ever signed, the config directory, and, while a save is in progress, its pending revision and HMAC tag |
 
 Each keychain call has a 2-minute limit, because macOS may ask you to allow access. Within one h1ctl process, calls to one entry run one at a time in the order they were made: if a call runs past the limit, later calls to that entry wait for it to really finish, and fail as `keychain unavailable` if it does not finish within their own limit. Across processes, a config save keeps `config.lock` until its own timed-out keychain write has finished, for up to another 2 minutes, so the late write cannot overwrite a record that another process saves afterwards. A keychain call that takes longer than that, or a process killed while its write is still pending, is beyond this protection: the keychain offers no compare-and-swap.

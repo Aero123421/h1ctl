@@ -167,7 +167,7 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 	inCursor := false
 	cursorID := int64(0)
 	catchUp := false
-	usedLinkCursor := false
+	followedExplicitNext := false
 	var prevIDLessHash [32]byte
 	havePrevIDLess := false
 
@@ -187,9 +187,14 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 			res.Page = &PageInfo{Number: pagesFetched, Size: reqSize, HasNext: false}
 			break
 		}
+		// Only apply ID-less page-hash repeat detection when advancing without
+		// a validated links.next (e.g. OmitNextLink or fallback page[number]++).
+		// When a server advances via explicit links.next (already guarded by
+		// seenQueries), distinct ID-less items such as equal-amount payouts can
+		// legitimately produce identical page payloads.
 		if !pageHasAnyID(page) {
 			h := pageHash(page)
-			if havePrevIDLess && h == prevIDLessHash && !usedLinkCursor {
+			if havePrevIDLess && h == prevIDLessHash && !followedExplicitNext {
 				res.Page = &PageInfo{Number: pagesFetched, Size: reqSize, HasNext: false}
 				break
 			}
@@ -237,7 +242,7 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 			cursorID = pageMaxID
 			nextQ = p.pageQuery(1, pg.Size, strconv.FormatInt(cursorID, 10))
 			reqSize = pg.Size
-			usedLinkCursor = false
+			followedExplicitNext = false
 		} else if scopes && (number+1)*pg.Size > tools.ScopesPageWindow {
 			if !w.haveMax {
 				return res, newAPIError(KindProtocol, p, doc.status,
@@ -251,7 +256,7 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 			}
 			nextQ = p.pageQuery(1, pg.Size, strconv.FormatInt(cursorID, 10))
 			reqSize = pg.Size
-			usedLinkCursor = false
+			followedExplicitNext = false
 		} else if href, explicit := nextLink(doc.links); explicit && href != "" {
 			nq, nsz, ucur, qerr := nextPageQuery(c.base, p.path, p.query, href, pg.Size, p.tool.EffectiveMaxPageSize())
 			if qerr != nil {
@@ -271,9 +276,9 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 					}
 					nextQ = p.pageQuery(1, pg.Size, strconv.FormatInt(cursorID, 10))
 					reqSize = pg.Size
-					usedLinkCursor = false
+					followedExplicitNext = false
 				} else {
-					nextQ, reqSize, usedLinkCursor = nq, nsz, ucur
+					nextQ, reqSize, followedExplicitNext = nq, nsz, true
 					if n > 0 {
 						number = n
 					} else {
@@ -281,7 +286,7 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 					}
 				}
 			} else {
-				nextQ, reqSize, usedLinkCursor = nq, nsz, ucur
+				nextQ, reqSize, followedExplicitNext = nq, nsz, true
 				if n, nerr := strconv.Atoi(nq.Get("page[number]")); nerr == nil && n > 0 {
 					number = n
 				} else {
@@ -292,7 +297,7 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 			number++
 			nextQ = p.pageQuery(number, pg.Size, "")
 			reqSize = pg.Size
-			usedLinkCursor = false
+			followedExplicitNext = false
 		}
 
 		if seenQueries[nextQ.Encode()] {
