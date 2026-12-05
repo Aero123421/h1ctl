@@ -391,3 +391,222 @@ func TestReviewRepeatedPayoutValuesWithAdvancingNextLinkAreNotLost(t *testing.T)
 		t.Fatalf("got %d items in %d hits, want 3 items in 3 hits: %v", len(items), hits, items)
 	}
 }
+
+// Issue #6: a duplicate-only page with an unvisited explicit links.next must
+// still follow the next link rather than terminating early, while preserving
+// explicit termination, visited-link loop detection, safety caps, cancellation,
+// and immediate stop on linkless speculative pagination.
+func TestAllDuplicateOnlyPageWithExplicitNextLink(t *testing.T) {
+	t.Run("follows unvisited explicit links.next past duplicate-only page", func(t *testing.T) {
+		var pages []string
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Query().Get("page[number]")
+			pages = append(pages, p)
+			base := "http://" + r.Host + r.URL.Path
+			switch p {
+			case "1":
+				writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[number]=2&page[size]=1"}}`)
+			case "2":
+				writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[number]=3&page[size]=1"}}`)
+			case "3":
+				writeJSON(w, 200, `{"data":[{"id":"12","type":"program"}],"links":{"next":null}}`)
+			default:
+				t.Errorf("unexpected page %q", p)
+				writeJSON(w, 200, `{"data":[],"links":{"next":null}}`)
+			}
+		}), Options{})
+
+		res, err := c.Execute(context.Background(), Call{
+			Tool: lookup(t, "programs.list"),
+			Page: Paging{Size: 1, All: true, MaxItems: 10},
+		})
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		if strings.Join(pages, ",") != "1,2,3" {
+			t.Fatalf("pages = %v, want [1 2 3]", pages)
+		}
+		items := res.Data.([]any)
+		if len(items) != 2 || items[0].(map[string]any)["id"] != "10" || items[1].(map[string]any)["id"] != "12" {
+			t.Fatalf("items = %#v, want ids [10 12]", items)
+		}
+		if res.Page.HasNext {
+			t.Errorf("HasNext = true, want false")
+		}
+	})
+
+	t.Run("follows unvisited cursor links.next past duplicate-only page", func(t *testing.T) {
+		var cursors []string
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cur := r.URL.Query().Get("page[cursor]")
+			cursors = append(cursors, cur)
+			base := "http://" + r.Host + r.URL.Path
+			switch cur {
+			case "":
+				writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[cursor]=c2"}}`)
+			case "c2":
+				writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[cursor]=c3"}}`)
+			case "c3":
+				writeJSON(w, 200, `{"data":[{"id":"12","type":"program"}],"links":{"self":"`+base+`"}}`)
+			default:
+				t.Errorf("unexpected cursor %q", cur)
+				writeJSON(w, 200, `{"data":[],"links":{"next":null}}`)
+			}
+		}), Options{})
+
+		res, err := c.Execute(context.Background(), Call{
+			Tool: lookup(t, "programs.list"),
+			Page: Paging{Size: 1, All: true, MaxItems: 10},
+		})
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		if strings.Join(cursors, ",") != ",c2,c3" {
+			t.Fatalf("cursors = %v, want [\"\" c2 c3]", cursors)
+		}
+		items := res.Data.([]any)
+		if len(items) != 2 || items[0].(map[string]any)["id"] != "10" || items[1].(map[string]any)["id"] != "12" {
+			t.Fatalf("items = %#v, want ids [10 12]", items)
+		}
+		if res.Page.HasNext {
+			t.Errorf("HasNext = true, want false")
+		}
+	})
+
+	t.Run("stops on duplicate-only page with explicit termination", func(t *testing.T) {
+		var pages []string
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Query().Get("page[number]")
+			pages = append(pages, p)
+			base := "http://" + r.Host + r.URL.Path
+			if p == "1" {
+				writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[number]=2&page[size]=1"}}`)
+				return
+			}
+			writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":null}}`)
+		}), Options{})
+
+		res, err := c.Execute(context.Background(), Call{
+			Tool: lookup(t, "programs.list"),
+			Page: Paging{Size: 1, All: true, MaxItems: 10},
+		})
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		if strings.Join(pages, ",") != "1,2" || len(res.Data.([]any)) != 1 || res.Page.HasNext {
+			t.Fatalf("pages=%v items=%d hasNext=%v; want [1 2], 1, false", pages, len(res.Data.([]any)), res.Page.HasNext)
+		}
+	})
+
+	t.Run("stops immediately when duplicate-only page points back to visited query", func(t *testing.T) {
+		for _, target := range []string{"1", "2"} {
+			t.Run("next="+target, func(t *testing.T) {
+				var pages []string
+				c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					p := r.URL.Query().Get("page[number]")
+					pages = append(pages, p)
+					base := "http://" + r.Host + r.URL.Path
+					if p == "1" {
+						writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[number]=2&page[size]=1"}}`)
+						return
+					}
+					writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[number]=`+target+`&page[size]=1"}}`)
+				}), Options{})
+
+				res, err := c.Execute(context.Background(), Call{
+					Tool: lookup(t, "programs.list"),
+					Page: Paging{Size: 1, All: true, MaxItems: 10},
+				})
+				if err != nil {
+					t.Fatalf("Execute: %v", err)
+				}
+				if strings.Join(pages, ",") != "1,2" || len(res.Data.([]any)) != 1 || res.Page.HasNext {
+					t.Fatalf("pages=%v items=%d hasNext=%v; want [1 2], 1, false", pages, len(res.Data.([]any)), res.Page.HasNext)
+				}
+			})
+		}
+	})
+
+	t.Run("bounds infinite distinct explicit next links returning only duplicates", func(t *testing.T) {
+		var hits atomic.Int32
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n := hits.Add(1)
+			base := "http://" + r.Host + r.URL.Path
+			writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[number]=`+strconv.Itoa(int(n)+1)+`&page[size]=1"}}`)
+		}), Options{})
+
+		res, err := c.Execute(context.Background(), Call{
+			Tool: lookup(t, "programs.list"),
+			Page: Paging{Size: 1, All: true, MaxItems: 100},
+		})
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		wantHits := int32(1 + maxConsecutiveDuplicatePages)
+		if hits.Load() != wantHits || len(res.Data.([]any)) != 1 || !res.Page.HasNext {
+			t.Fatalf("hits=%d items=%d hasNext=%v; want %d, 1, true", hits.Load(), len(res.Data.([]any)), res.Page.HasNext, wantHits)
+		}
+	})
+
+	t.Run("speculative pagination without links.next still stops on duplicate-only page", func(t *testing.T) {
+		var pages []string
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Query().Get("page[number]")
+			pages = append(pages, p)
+			writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{}}`)
+		}), Options{})
+
+		res, err := c.Execute(context.Background(), Call{
+			Tool: lookup(t, "programs.list"),
+			Page: Paging{Size: 1, All: true, MaxItems: 10},
+		})
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		if strings.Join(pages, ",") != "1,2" || len(res.Data.([]any)) != 1 || res.Page.HasNext {
+			t.Fatalf("pages=%v items=%d hasNext=%v; want [1 2], 1, false", pages, len(res.Data.([]any)), res.Page.HasNext)
+		}
+	})
+
+	t.Run("validates links.next and honors context cancellation on duplicate-only pages", func(t *testing.T) {
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			base := "http://" + r.Host + r.URL.Path
+			if r.URL.Query().Get("page[number]") == "1" {
+				writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[number]=2&page[size]=1"}}`)
+				return
+			}
+			writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"https://evil.example/v1/hackers/programs?page[number]=3"}}`)
+		}), Options{})
+
+		_, err := c.Execute(context.Background(), Call{
+			Tool: lookup(t, "programs.list"),
+			Page: Paging{Size: 1, All: true, MaxItems: 10},
+		})
+		var ae *APIError
+		if !errors.As(err, &ae) || ae.Kind != KindProtocol {
+			t.Fatalf("err = %v, want KindProtocol for cross-origin links.next on duplicate page", err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		var cancelHits atomic.Int32
+		c2, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n := cancelHits.Add(1)
+			base := "http://" + r.Host + r.URL.Path
+			if n == 2 {
+				cancel()
+			}
+			writeJSON(w, 200, `{"data":[{"id":"10","type":"program"}],"links":{"next":"`+base+`?page[number]=`+strconv.Itoa(int(n)+1)+`&page[size]=1"}}`)
+		}), Options{})
+
+		_, err = c2.Execute(ctx, Call{
+			Tool: lookup(t, "programs.list"),
+			Page: Paging{Size: 1, All: true, MaxItems: 10},
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if cancelHits.Load() != 2 {
+			t.Fatalf("hits = %d, want 2 (stopped immediately after cancel)", cancelHits.Load())
+		}
+	})
+}

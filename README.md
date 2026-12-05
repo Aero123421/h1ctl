@@ -89,7 +89,7 @@ Verify every download before you run it. The cosign signature proves that the re
 1. Download the archive, the checksum file, and the signature bundle:
 
    ```sh
-   VERSION=0.1.3   # the release to install, without the leading v
+   VERSION=0.1.4   # the release to install, without the leading v
    BASE="https://github.com/Aero123421/h1ctl/releases/download/v${VERSION}"
    curl -fsSLO "${BASE}/h1ctl_${VERSION}_linux_amd64.tar.gz"
    curl -fsSLO "${BASE}/checksums.txt"

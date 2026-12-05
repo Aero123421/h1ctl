@@ -136,6 +136,14 @@ func normalizedHost(u *url.URL) string {
 	return host
 }
 
+const (
+	// Bounds how many duplicate-only pages with fresh explicit links.next URLs
+	// --all will traverse without observing a new item, protecting against
+	// broken or adversarial servers that emit unbounded distinct next links.
+	maxConsecutiveDuplicatePages = 10
+	maxTotalDuplicatePages       = 100
+)
+
 func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, error) {
 	pg, err := normalizePaging(p.tool, pg)
 	if err != nil {
@@ -168,6 +176,8 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 	cursorID := int64(0)
 	catchUp := false
 	followedExplicitNext := false
+	consecutiveDuplicatePages := 0
+	totalDuplicatePages := 0
 	var prevIDLessHash [32]byte
 	havePrevIDLess := false
 
@@ -202,13 +212,14 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 		}
 
 		added, pageMaxID, pageHasMax := w.add(page)
+		nextHref, explicitNext := nextLink(doc.links)
+		hasExplicitNext := !inCursor && explicitNext && nextHref != ""
 		var more bool
 		if inCursor {
-			href, explicit := nextLink(doc.links)
 			switch {
-			case explicit && href != "":
+			case explicitNext && nextHref != "":
 				more = pageHasMax && pageMaxID > cursorID
-			case explicit && href == "":
+			case explicitNext && nextHref == "":
 				more = false
 			default:
 				more = len(page) >= reqSize && pageHasMax && pageMaxID > cursorID
@@ -228,9 +239,23 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 			w.items = w.items[:pg.MaxItems]
 			break
 		}
-		if !more || (added == 0 && !catchUp) {
+		if !more {
 			res.Page.HasNext = false
 			break
+		}
+		if added > 0 {
+			consecutiveDuplicatePages = 0
+		} else if !catchUp {
+			// Without an explicit next link, speculative pagination stops as
+			// soon as a page yields no new items. When an explicit links.next
+			// is present, defer termination until nextPageQuery validates it
+			// and seenQueries checks whether it is an unvisited page.
+			if !hasExplicitNext {
+				res.Page.HasNext = false
+				break
+			}
+			consecutiveDuplicatePages++
+			totalDuplicatePages++
 		}
 		if catchUp && (!pageHasMax || pageMaxID <= cursorID) {
 			res.Page.HasNext = false
@@ -257,8 +282,8 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 			nextQ = p.pageQuery(1, pg.Size, strconv.FormatInt(cursorID, 10))
 			reqSize = pg.Size
 			followedExplicitNext = false
-		} else if href, explicit := nextLink(doc.links); explicit && href != "" {
-			nq, nsz, ucur, qerr := nextPageQuery(c.base, p.path, p.query, href, pg.Size, p.tool.EffectiveMaxPageSize())
+		} else if hasExplicitNext {
+			nq, nsz, ucur, qerr := nextPageQuery(c.base, p.path, p.query, nextHref, pg.Size, p.tool.EffectiveMaxPageSize())
 			if qerr != nil {
 				return res, newAPIError(KindProtocol, p, doc.status, qerr)
 			}
@@ -302,6 +327,12 @@ func (c *Client) paginate(ctx context.Context, p *plan, pg Paging) (Result, erro
 
 		if seenQueries[nextQ.Encode()] {
 			res.Page.HasNext = false
+			break
+		}
+		if added == 0 && !catchUp && (consecutiveDuplicatePages >= maxConsecutiveDuplicatePages || totalDuplicatePages >= maxTotalDuplicatePages) {
+			// Server kept advertising unvisited links.next without any new
+			// items; stop cleanly and preserve HasNext=true to signal that
+			// pagination hit the duplicate-page safety cap.
 			break
 		}
 		q = nextQ
